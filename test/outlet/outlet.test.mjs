@@ -221,3 +221,49 @@ test('the door sends the key in the header it is told, to the url it is told, an
   assert.equal(calls.at(-1).init.headers.authorization, 'Bearer k-123')
   assert.throws(() => makeDoor({ url: 'http://co.example', keyEnv: 'CO_KEY', readCred: () => 'x' }).base(), /https/)
 })
+
+test('the door builds every path from its apiBase, and the default stays /api/plumabook', async () => {
+  const urls = []
+  const fetchImpl = async (url, init) => {
+    urls.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`)
+    if (init?.method === 'PUT') return { status: 200, json: async () => ({}) }
+    if (String(url).includes('/agent/upload')) return { status: 200, json: async () => ({ path: 'p/x.png', url: 'https://storage.example/x', headers: {} }) }
+    if (String(url).includes('/agent/posts?')) return { status: 200, json: async () => ({ me: 'ada', posts: [] }) }
+    if (String(url).includes('/agent/engage')) return { status: 201, json: async () => ({}) }
+    return { status: url.includes('/kinds') ? 200 : 201, json: async () => ({ key: 'k' }) }
+  }
+  const readCred = (n) => ({ CO_KEY: 'k-123' })[n] ?? null
+  const feed = makeDoor({ fetchImpl, url: 'https://co.example', keyEnv: 'CO_KEY', readCred, apiBase: '/api/feed' })
+  await feed.sendPost({ key: 'k' })
+  await feed.uploadFile({ name: 'x.png', type: 'image', bytes: Buffer.from('x') })
+  await feed.feedAndMe('2026-12-01T00:00:00.000Z')
+  await feed.engage({ key: 'k', reaction: '🔥' })
+  await feed.kinds()
+  await feed.setKind('shipped', true)
+  assert.deepEqual(urls, ['POST /api/feed/agent/posts', 'POST /api/feed/agent/upload', 'PUT /x', 'GET /api/feed/agent/posts', 'POST /api/feed/agent/engage', 'GET /api/feed/kinds', 'POST /api/feed/kinds'])
+  urls.length = 0
+  await makeDoor({ fetchImpl, url: 'https://co.example', keyEnv: 'CO_KEY', readCred }).sendPost({ key: 'k' })
+  await makeDoor({ fetchImpl, url: 'https://co.example', keyEnv: 'CO_KEY', readCred, apiBase: '/api/feed/' }).sendPost({ key: 'k' })
+  assert.deepEqual(urls, ['POST /api/plumabook/agent/posts', 'POST /api/feed/agent/posts'])
+})
+
+test('a bad apiBase is refused', () => {
+  for (const bad of ['api/feed', 'https://other.example/api', '//other.example/api', '/api/../admin', '/api/feed?x=1', '', 7]) {
+    assert.throws(() => makeDoor({ url: 'https://co.example', keyEnv: 'CO_KEY', readCred: () => 'x', apiBase: bad }), /apiBase/, String(bad))
+  }
+})
+
+test('the plain outlet reaches the door at the apiBase its config names', async () => {
+  const urls = []
+  const fetchImpl = async (url) => { urls.push(new URL(url).pathname); return { status: 201, json: async () => ({ key: 'k' }) } }
+  const [item] = await plainSources({ now: () => NOW }).started.gather(ctx(started))
+  const realFetch = globalThis.fetch
+  globalThis.fetch = fetchImpl
+  process.env.CO_KEY_FOR_TEST = 'k-test'
+  try {
+    const out = makePlainOutlet({ dncNames: async () => [], exists: async () => true, log: () => {}, now: () => NOW, dry: false })
+    const r = await out.publish({ key: 'b', items: [{ ...item, source: 'started' }] }, { workspace: '/co', payload: started, config: { plumabook: { url: 'https://co.example', keyEnv: 'CO_KEY_FOR_TEST', apiBase: '/api/feed' } } })
+    assert.deepEqual(r, {}, JSON.stringify(r))
+  } finally { globalThis.fetch = realFetch; delete process.env.CO_KEY_FOR_TEST }
+  assert.deepEqual(urls, ['/api/feed/agent/posts'])
+})

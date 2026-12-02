@@ -20,10 +20,10 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { dncHash, dncProblems, proofProblems } from '@supersuit/plumabook'
-import { makeDoor } from './door.mjs'
+import { DEFAULT_API_BASE, apiBaseProblem, makeDoor } from './door.mjs'
 import { endedPosts, foldLines, startedPost, adoptOpenKey } from './moments.mjs'
 
-export { makeDoor, DncUnset } from './door.mjs'
+export { makeDoor, DncUnset, DEFAULT_API_BASE, apiBaseProblem } from './door.mjs'
 export { workingKey, startedPost, adoptOpenKey, finishedPost, endedPosts, foldLines, shippedKey, TEXT_MAX, PROOFS_MAX } from './moments.mjs'
 
 export const OUTLET = 'plumabook'
@@ -172,7 +172,7 @@ export function makePlainOutlet(deps = {}) {
           const broken = lines.map((p) => proofProblems({ kind: p.kind, text: p.text, caption: p.caption ?? '', proofs: p.proofs ?? [] }, { doNotContact: [], recordNames: [] })).find((x) => x.length)
           if (broken) { say(`${post.key} breaks the proof rule (${broken.join('; ')}), so it is never sent`); removed.push(key); continue }
           if (dry) { for (const p of lines) say(`would post [${p.kind}] ${p.text}`); failed.push({ key, reason: 'dry run: nothing was sent' }); continue }
-          door ??= makeDoor({ url: s.url ?? null, urlEnv: s.urlEnv, keyEnv: s.keyEnv, keyHeader: s.keyHeader, member: s.member ?? null })
+          door ??= makeDoor({ url: s.url ?? null, urlEnv: s.urlEnv, keyEnv: s.keyEnv, keyHeader: s.keyHeader, apiBase: s.apiBase ?? DEFAULT_API_BASE, member: s.member ?? null })
           // One post per session per superproject: every line folds into one post, under the key of this session's open
           // post when there is one, else under the newest line's own key.
           let one = post
@@ -225,11 +225,11 @@ export const INSTALLED = Object.freeze({
   'sources/ended.mjs': `${HEAD}import { plainSources } from '@supersuit/plumabook/outlet'\n\nexport default plainSources().ended\n`,
 })
 
-/** Writes the outlet, the two sources, the `plumabook` config block (merged) and the two packages in .agents/river's
+/** Writes the outlet, the two sources, the `plumabook` config block (merged: url, keyEnv, keyHeader, apiBase) and the two packages in .agents/river's
  * package.json (merged), and a .gitignore for node_modules when the folder has none. Never writes a secret: config names
  * the variable that holds the key. Throws on a url that is not https, a bad variable or header name, or a file the
  * company wrote itself in the outlet's place (unless `force`). -> { river, written: [paths], unchanged: [paths] } */
-export function installOutlet({ workspace, url, keyEnv, keyHeader = 'authorization', write, read, exists, force = false, dryRun = false }) {
+export function installOutlet({ workspace, url, keyEnv, keyHeader = 'authorization', apiBase = DEFAULT_API_BASE, write, read, exists, force = false, dryRun = false }) {
   if (!workspace) throw new Error('name the company workspace')
   let u
   try { u = new URL(String(url)) } catch { u = null }
@@ -240,6 +240,9 @@ export function installOutlet({ workspace, url, keyEnv, keyHeader = 'authorizati
   if (!ENV_NAME.test(String(keyEnv ?? ''))) throw new Error(`the key variable must be an environment variable name like ACME_AGENT_KEY, not ${JSON.stringify(keyEnv ?? '')}`)
   const header = String(keyHeader || 'authorization').toLowerCase()
   if (!HEADER.test(header)) throw new Error(`the key header must be an HTTP header name, not ${JSON.stringify(keyHeader)}`)
+  const base = apiBase ?? DEFAULT_API_BASE
+  const baseProblem = apiBaseProblem(base)
+  if (baseProblem) throw new Error(baseProblem)
   const river = join(workspace, '.agents', 'river')
   const at = (rel) => join(river, rel)
   const plan = []
@@ -258,7 +261,7 @@ export function installOutlet({ workspace, url, keyEnv, keyHeader = 'authorizati
   const cfgPath = at('config.json'), pkgPath = at('package.json')
   const cfg = parse(cfgPath), pkg = parse(pkgPath)
   const { urlEnv: _drop, ...keep } = cfg.plumabook && typeof cfg.plumabook === 'object' ? cfg.plumabook : {}
-  cfg.plumabook = { ...keep, url: `${u.origin}${u.pathname.replace(/\/+$/, '')}`, keyEnv, keyHeader: header }
+  cfg.plumabook = { ...keep, url: `${u.origin}${u.pathname.replace(/\/+$/, '')}`, keyEnv, keyHeader: header, apiBase: base.replace(/\/+$/, '') }
   const deps = { ...(pkg.dependencies ?? {}) }
   deps['@supersuit/plumabook'] = OWN_RANGE
   deps['@supersuit/context-river'] ??= RIVER_RANGE

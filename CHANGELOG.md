@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- The outlet's door no longer assumes where the app serves PlumaBook. Every door path is built from `plumabook.apiBase` in the river's config: `/api/plumabook` by default (the Cofounders app), `/api/feed` in an app made from the continent template, whose doors are `/api/feed/agent/{posts,engage,upload}`, `/api/feed/kinds` and `/api/feed/posting`. Before, a continent install posted to 404s. An install written by 0.3.0 has no `apiBase` and keeps `/api/plumabook`.
+- `makeDoor({ apiBase })`, `apiBaseProblem(base)` and `DEFAULT_API_BASE` are exported. An apiBase must start with one "/", name no scheme or host, hold no "." or ".." segment, and hold only path characters; anything else is refused.
+- `plumabook-outlet install` takes `--api-base <path>` (default `/api/plumabook`) and writes it into config.json. Its next steps name both: `npm install --prefix <workspace>/.agents/river`, and setting the `--key-env` variable in each member's credentials file. With `--json`, `next` is now a list of those two steps.
+
 ## 0.3.0
 
 New public entry points; nothing an app already runs changes.

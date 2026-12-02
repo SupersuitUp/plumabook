@@ -1,21 +1,23 @@
 #!/usr/bin/env node
 // plumabook-outlet: put the plain PlumaBook outlet into a company workspace's context river.
-//   npx -p @supersuit/plumabook plumabook-outlet install --workspace <dir> --url <https> --key-env <NAME> [--key-header <h>] [--force] [--dry-run] [--json]
+//   npx -p @supersuit/plumabook plumabook-outlet install --workspace <dir> --url <https> --key-env <NAME> [--key-header <h>] [--api-base <path>] [--force] [--dry-run] [--json]
 // Exit 0 done, 1 refused, 2 usage. It writes files only; it never reads, prints or stores the key itself.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { installOutlet } from '../src/outlet/outlet.mjs'
 
-const HELP = `plumabook-outlet install --workspace <dir> --url <https://app> --key-env <NAME> [--key-header <header>] [--force] [--dry-run] [--json]
+const HELP = `plumabook-outlet install --workspace <dir> --url <https://app> --key-env <NAME> [--key-header <header>] [--api-base <path>] [--force] [--dry-run] [--json]
 
 Writes into <dir>/.agents/river: outlets/plumabook.mjs, sources/started.mjs, sources/ended.mjs, the "plumabook"
-block of config.json (url, keyEnv, keyHeader; other blocks are kept), and @supersuit/plumabook and
+block of config.json (url, keyEnv, keyHeader, apiBase; other blocks are kept), and @supersuit/plumabook and
 @supersuit/context-river in package.json. The key stays in the environment or ~/.agents/.env/credentials.env
 under <NAME>; config only names it. --key-header defaults to authorization (sent as "Bearer <key>").
+--api-base is where the app serves its PlumaBook doors: /api/plumabook (the default, the Cofounders app)
+or /api/feed (an app made from the continent template).
 --force replaces an outlet or source file this install did not write. --dry-run writes nothing.
 Exit 0 done, 1 refused, 2 usage.`
 
-const VALUE = new Set(['workspace', 'url', 'key-env', 'key-header'])
+const VALUE = new Set(['workspace', 'url', 'key-env', 'key-header', 'api-base'])
 const FLAG = new Set(['force', 'dry-run', 'json', 'help'])
 function parse(argv) {
   const flags = {}, rest = []
@@ -46,15 +48,15 @@ function main() {
   if (!existsSync(workspace)) { out({ ok: false, refused: `${workspace} does not exist` }, `refused: ${workspace} does not exist`); return 1 }
   try {
     const r = installOutlet({
-      workspace, url: flags.url, keyEnv: flags['key-env'], keyHeader: flags['key-header'] ?? 'authorization',
+      workspace, url: flags.url, keyEnv: flags['key-env'], keyHeader: flags['key-header'] ?? 'authorization', apiBase: flags['api-base'] ?? '/api/plumabook',
       force: flags.force === true, dryRun: flags['dry-run'] === true,
       read: (p) => readFileSync(p, 'utf8'), exists: (p) => existsSync(p),
       write: (p, t) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, t) },
     })
     const verb = flags['dry-run'] ? 'would write' : 'wrote'
-    out({ ok: true, dryRun: flags['dry-run'] === true, ...r, next: `npm install --prefix ${r.river}` },
-      [...r.written.map((p) => `${verb} ${p}`), ...r.unchanged.map((p) => `unchanged ${p}`),
-        `next: npm install --prefix ${r.river}, then set ${flags['key-env']} in ~/.agents/.env/credentials.env on each member's Mac`].join('\n'))
+    const next = [`npm install --prefix ${r.river}`, `set ${flags['key-env']} in each member's ~/.agents/.env/credentials.env`]
+    out({ ok: true, dryRun: flags['dry-run'] === true, ...r, next },
+      [...r.written.map((p) => `${verb} ${p}`), ...r.unchanged.map((p) => `unchanged ${p}`), 'next:', ...next.map((n) => `  ${n}`)].join('\n'))
     return 0
   } catch (e) {
     out({ ok: false, refused: String(e?.message ?? e) }, `refused: ${e?.message ?? e}`)

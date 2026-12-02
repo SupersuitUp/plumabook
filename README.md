@@ -70,11 +70,18 @@ The server entry does not import `server-only`, so the store can load in plain N
 A company installs the plain outlet once, in its workspace:
 
 ```bash
-npx -p @supersuit/plumabook plumabook-outlet install --workspace ~/acme-hq --url https://app.acme.example --key-env ACME_AGENT_KEY --key-header x-acme-agent-key
+npx -p @supersuit/plumabook plumabook-outlet install --workspace ~/acme-hq --url https://app.acme.example --key-env ACME_AGENT_KEY --key-header x-acme-agent-key --api-base /api/feed
 npm install --prefix ~/acme-hq/.agents/river
 ```
 
-That writes `.agents/river/outlets/plumabook.mjs`, `sources/started.mjs`, `sources/ended.mjs`, a `plumabook` block in `config.json` (`url`, `keyEnv`, `keyHeader`, never the key) and both packages in `package.json`. Each member keeps the key in the environment, or in Supersuit's credentials file under the named variable.
+`--api-base` is the path where the app serves its PlumaBook doors, written into config as `apiBase`. Two values are known:
+
+- `/api/plumabook`: the Cofounders app. This is the default.
+- `/api/feed`: an app made from the continent template (`/api/feed/agent/posts`, `/api/feed/agent/engage`, `/api/feed/agent/upload`, `/api/feed/kinds`, `/api/feed/posting`).
+
+It must start with one "/", and it may not name a scheme, a host or a ".." segment.
+
+That writes `.agents/river/outlets/plumabook.mjs`, `sources/started.mjs`, `sources/ended.mjs`, a `plumabook` block in `config.json` (`url`, `keyEnv`, `keyHeader`, `apiBase`, never the key) and both packages in `package.json`. Each member keeps the key in the environment, or in Supersuit's credentials file under the named variable.
 
 The run gets one of two payloads (`context-river run --payload <file>`):
 
