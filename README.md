@@ -11,10 +11,11 @@ node -e "import('@supersuit/plumabook').then(m => console.log(m.proofProblems({ 
 
 That prints `[ 'names "a6938303d" beside no proof mark' ]`: a post may name a commit or an issue only beside a proof mark (¹ to ⁹) whose proof is a GitHub link pinned to a fixed version.
 
-## Two entries
+## Three entries
 
 - `@supersuit/plumabook`: the rules, pure. `proofProblems`, `bareHashProblems`, `proofContext`, the do-not-contact check (`normalizeName`, `dncHash`, `dncSet`, `dncProblems`, `DNC_UNSET`), the gate on words a machine writes (`wordsRefusal`), how a post reads now (`postState`, `PAUSED_AFTER_MS`, `PostState`), and the types (`Post`, `Proof`, `Progress`, `Media`, `FeedPost`, `KINDS`, `MEDIA_MAX`).
 - `@supersuit/plumabook/server`: `createPlumabookStore(host)`, `createFeed(host)`, `createPlumabookHandlers(host)`, `parsePost`, `parseMedia`, `mediaProblems`, and `handle`, `jsonObject`, `Refusal`.
+- `@supersuit/plumabook/outlet` (plain Node ESM, for a member's Mac): the default export is the plain outlet for a company's context river. Also `makeDoor`, `workingKey`, `startedPost`, `adoptOpenKey`, `finishedPost`, `endedPosts`, `makePlainOutlet`, `plainSources`, `installOutlet`.
 
 ## Finished posts and working posts
 
@@ -63,3 +64,23 @@ export const { GET, POST } = plumabook.agent.posts
 The doors are `agent.feed` (GET), `agent.post` (DELETE, POST to restore), `agent.kinds` (GET, POST), `agent.posting` (GET, POST `{ on }`), `agent.posts` (GET, POST), `agent.engage` (POST) and `agent.upload` (POST). The feed, post, kinds and posting doors take the session or a machine key; the others take a machine key only. A machine key acts as its own member only, so a key switches posting for that member and no one else. While a member's posting is off, `agent.posts` POST answers 409 `{ refused: 'not-on' }`.
 
 The server entry does not import `server-only`, so the store can load in plain Node. Put the server boundary in your own route files.
+
+## The outlet on a member's Mac
+
+A company installs the plain outlet once, in its workspace:
+
+```bash
+npx -p @supersuit/plumabook plumabook-outlet install --workspace ~/acme-hq --url https://app.acme.example --key-env ACME_AGENT_KEY --key-header x-acme-agent-key
+npm install --prefix ~/acme-hq/.agents/river
+```
+
+That writes `.agents/river/outlets/plumabook.mjs`, `sources/started.mjs`, `sources/ended.mjs`, a `plumabook` block in `config.json` (`url`, `keyEnv`, `keyHeader`, never the key) and both packages in `package.json`. Each member keeps the key in the environment, or in Supersuit's credentials file under the named variable.
+
+The run gets one of two payloads (`context-river run --payload <file>`):
+
+```json
+{ "moment": "started", "superproject": "invoice-reminders", "title": "Invoice reminders", "step": "The overdue list", "session": "s1", "at": "2026-12-01T20:14:00.000Z" }
+{ "moment": "ended", "session": "s1", "superprojects": ["invoice-reminders"] }
+```
+
+`started` opens one working post: "working on invoice reminders. the overdue list is the first piece." `ended` posts each line the session landed for those superprojects (all of them when the list is empty) as a shipped post with its commit as proof 1, once GitHub has the commit. The newest line of each superproject updates that session's open post. While the member's posting is off (409 `not-on`) a post is kept for the next run. The outlet never throws into a session: what fails is kept with its reason, and what the app refuses for good is not sent again.

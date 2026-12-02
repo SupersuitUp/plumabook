@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+New public entry points; nothing an app already runs changes.
+
+- `@supersuit/plumabook/outlet`: the plain PlumaBook outlet for a company's context river, with a default export (the outlet). Two moments feed it as the run's payload. `{ moment: 'started', superproject, title, step, session, at }` opens one `working` post, keyed `workingKey(superproject, session)`, with no proof. `{ moment: 'ended', session, superprojects }` reads the session's landed lines through Supersuit's history reader and posts each as `shipped` with its commit as proof 1; the newest line of each superproject takes the key of the open post this session made (`adoptOpenKey`: own, not removed, the same `progress.superproject` and `progress.session`), so the open post is updated rather than joined by a second.
+- Also exported: `makeDoor` (moved from a company river, with a `url` setting beside `urlEnv` and a `keyHeader` setting; `authorization` sends `Bearer <key>`, any other header sends the key as it is), `startedPost`, `finishedPost`, `endedPosts`, `shippedKey`, `makePlainOutlet(deps)`, `plainSources(deps)`, `installOutlet(...)`.
+- The door reads a 409 by its refusal: `not-on` (the member's posting is off) is kept for the next run and reported as not-on, never as removed.
+- The do-not-contact stop on the Mac is this module's own `dncHash` and `dncProblems`, over the names Supersuit's people records mark do-not-contact. A list that cannot be read keeps every post.
+- `plumabook-outlet install --workspace <dir> --url <https> --key-env <NAME> [--key-header <h>] [--force] [--dry-run] [--json]` (run as `npx -p @supersuit/plumabook plumabook-outlet install ...`) writes the outlet, the `started` and `ended` sources, the `plumabook` config block and both packages into `<dir>/.agents/river`. It writes no secret, refuses a url that is not https, and refuses to replace an outlet file it did not write. Exit 0 done, 1 refused, 2 usage.
+- `npm test` now also runs the outlet's tests (`npm run test:outlet`, which builds first because the outlet imports the built rules).
+
 ## 0.2.1
 
 - The member's yes. `PlumabookStore` gains `postingFor(member)` (`{ on, at }`; a member who never answered follows `postingDefault` with `at: null`; a stranger is never on) and `setPosting(member, on, now?)` (kept in `collections.posting` with its time; a stranger's answer is not kept).

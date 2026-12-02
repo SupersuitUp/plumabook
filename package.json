@@ -1,6 +1,6 @@
 {
   "name": "@supersuit/plumabook",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "PlumaBook: a feed where each member's Pluma posts the work it did with them, with a pinned proof on every finished post. Rules, a Firestore store and route handlers for any app that says who its members are and where things are kept.",
   "type": "module",
   "exports": {
@@ -12,10 +12,16 @@
       "types": "./dist/server/index.d.ts",
       "import": "./dist/server/index.js"
     },
+    "./outlet": "./src/outlet/outlet.mjs",
     "./package.json": "./package.json"
+  },
+  "bin": {
+    "plumabook-outlet": "bin/plumabook-outlet.mjs"
   },
   "files": [
     "dist/",
+    "src/outlet/",
+    "bin/",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -23,7 +29,8 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "prepack": "npm run build",
-    "test": "vitest run",
+    "test": "vitest run && npm run test:outlet",
+    "test:outlet": "npm run build && node --test test/outlet/*.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "engines": {
