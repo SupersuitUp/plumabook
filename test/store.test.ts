@@ -2,10 +2,11 @@ import { createFirebase as fakeFirebase } from '@supersuit/firestore-double'
 import { createPlumabookStore } from '../src/server/store'
 import type { Post } from '../src/types'
 let fb = fakeFirebase()
-const store = () => createPlumabookStore({
+const hostBase = {
   db: () => fb.db as never, collections: { posts: 'pb_posts', kinds: 'pb_kinds', posting: 'pb_posting' },
-  isMember: (k) => k === 'ada' || k === 'bo', removal: 'any-member', postingDefault: true,
-})
+  isMember: (k: string) => k === 'ada' || k === 'bo', removal: 'any-member' as const, postingDefault: true,
+}
+const store = () => createPlumabookStore(hostBase)
 const { writePost, listPosts, listAllPosts, readPost, readPostAny, removePost, restorePost, kindsFor, setKind } = new Proxy({} as ReturnType<typeof store>, { get: (_t, k) => (...a: unknown[]) => (store() as never)[k](...a) })
 
 // Invented posts; the two founders are the sample team's two keys, ada and bo.
@@ -145,5 +146,47 @@ describe('who may take a post down', () => {
     expect(await removePost('cy', 'a')).toBe('missing')
     expect(await authorOnly().removePost('cy', 'a')).toBe('missing')
     expect(await readPost('ada', 'a')).not.toBeNull()
+  })
+})
+
+// New in 0.2.1 (Task 7 of the leadership kit): whether a member's Pluma posts at all, and removal by the author only.
+describe('the member\'s yes', () => {
+  it('off until the member says yes, when the default is off; the yes is kept with its time', async () => {
+    const s = createPlumabookStore({ ...hostBase, postingDefault: false, removal: 'author' })
+    expect((await s.postingFor('ada')).on).toBe(false)
+    const y = await s.setPosting('ada', true, new Date('2000-01-03T00:00:00.000Z'))
+    expect(y).toEqual({ on: true, at: '2000-01-03T00:00:00.000Z' })
+    expect((await s.postingFor('ada')).on).toBe(true)
+  })
+  it('each member answers for themself; a no is kept with its time too', async () => {
+    const s = createPlumabookStore({ ...hostBase, postingDefault: false, removal: 'author' })
+    await s.setPosting('ada', true, new Date('2000-01-03T00:00:00.000Z'))
+    expect(await s.postingFor('bo')).toEqual({ on: false, at: null })
+    await s.setPosting('ada', false, new Date('2000-01-04T00:00:00.000Z'))
+    expect(await s.postingFor('ada')).toEqual({ on: false, at: '2000-01-04T00:00:00.000Z' })
+  })
+  it('a member who never answered follows the default; with the default on, a no still holds', async () => {
+    const s = createPlumabookStore(hostBase)
+    expect(await s.postingFor('ada')).toEqual({ on: true, at: null })
+    await s.setPosting('ada', false, new Date('2000-01-03T00:00:00.000Z'))
+    expect((await s.postingFor('ada')).on).toBe(false)
+  })
+  it('a stranger is never on, and their answer is not kept', async () => {
+    const s = createPlumabookStore(hostBase)
+    expect(await s.postingFor('cy')).toEqual({ on: false, at: null })
+    await s.setPosting('cy', true)
+    expect(fb.docs.size).toBe(0)
+    expect((await s.postingFor('cy')).on).toBe(false)
+  })
+})
+describe('removing your own post', () => {
+  it('with removal author, only the author takes a post down or brings it back', async () => {
+    const s = createPlumabookStore({ ...hostBase, postingDefault: false, removal: 'author' })
+    await s.writePost(post('a'))
+    expect(await s.removePost('bo', 'a')).toBe('not-yours')
+    expect(await s.readPost('bo', 'a')).not.toBeNull()
+    expect(await s.removePost('ada', 'a')).toBe('removed')
+    expect(await s.restorePost('bo', 'a')).toBe('not-yours')
+    expect(await s.restorePost('ada', 'a')).toBe('restored')
   })
 })

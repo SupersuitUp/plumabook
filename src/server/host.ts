@@ -9,13 +9,13 @@ export interface StoreHost {
   /** Called on use, never at import, so building an app needs no credentials. */
   db(): Firestore
   /** posts: one document per post, under its key. kinds: one document per member, the kinds their Pluma posts.
-   * posting: one document per member, whether their Pluma posts at all (read from Task 7 of the leadership kit on). */
+   * posting: one document per member, whether their Pluma posts at all ({ member, on, at }). */
   collections: { posts: string; kinds: string; posting: string }
   /** Whether this key is a member. A stranger reads nothing and changes nothing. */
   isMember(key: string): boolean
   /** 'any-member': any member may take a post down (an app whose members share the feed as equals). 'author': only its author. */
   removal: 'any-member' | 'author'
-  /** Whether a member who never answered posts (Task 7). */
+  /** Whether a member who never answered posts. false: their Pluma posts nothing until they say yes. */
   postingDefault: boolean
 }
 
@@ -29,6 +29,10 @@ export interface PlumabookStore {
   restorePost(me: string, key: string): Promise<'restored' | 'missing' | 'not-yours'>
   kindsFor(author: string): Promise<Record<string, boolean>>
   setKind(author: string, kind: string, on: boolean): Promise<void>
+  /** Whether this member's Pluma posts at all; `at` is when they last answered, null when they never did. */
+  postingFor(member: string): Promise<{ on: boolean; at: string | null }>
+  /** Keep a member's yes or no to their Pluma posting, with its time. */
+  setPosting(member: string, on: boolean, now?: Date): Promise<{ on: boolean; at: string }>
 }
 
 export type DiscussionPatch = { kind: 'react'; emoji: string; value: boolean; pluma?: boolean } | { kind: 'reply'; text: string; pluma?: boolean }

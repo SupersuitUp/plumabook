@@ -427,6 +427,9 @@ describe('a working post (in progress)', () => {
   const quietHost = (): HandlerHost => ({ ...host(), store: createPlumabookStore({ db: () => fb.db as never, collections: { posts: 'example_plumabook', kinds: 'example_plumabook_kinds', posting: 'example_plumabook_posting' }, isMember: (k) => k === 'ada' || k === 'bo', removal: 'any-member', postingDefault: false }) })
   const quiet = () => createPlumabookHandlers(quietHost()).agent
   const QPOST = (b: unknown, h: Record<string, string> = bearer()) => quiet().posts.POST(new Request(url, { method: 'POST', headers: h, body: JSON.stringify(b) }))
+  // The member said yes (0.2.1): a Pluma posts only then. Their yes is a record of its own, so these cases count posts.
+  beforeEach(async () => { await quietHost().store.setPosting('ada', true) })
+  const postDocs = () => [...fb.docs.entries()].filter(([k]) => k.startsWith('example_plumabook/')).map(([, v]) => v)
   const progress = { state: 'in-progress', startedAt: '2000-01-02T10:00:00.000Z', superproject: 'the-gate', session: 's1' }
   const start = { key: 'w1', kind: 'working', at: '2000-01-02T10:00:00.000Z', text: 'working on the gate', caption: '', proofs: [], repos: [], progress }
 
@@ -462,14 +465,14 @@ describe('a working post (in progress)', () => {
     const proved = await QPOST({ post: { ...start, text: 'working on the gate¹', proofs: [proof] } })
     expect(proved.status).toBe(422)
     expect((await proved.json()).problems).toContain('a working post claims nothing done, so it carries no proof')
-    expect(fb.docs.size).toBe(0)
+    expect(postDocs()).toHaveLength(0)
   })
   it('the do-not-contact list still covers a working post\'s words and its superproject', async () => {
     expect((await QPOST({ post: { ...start, text: 'working with Zed Quill on the gate' } })).status).toBe(422)
     expect((await QPOST({ post: { ...start, progress: { ...progress, superproject: 'mara' } } })).status).toBe(422)
     vi.stubEnv('PLUMABOOK_DNC_HASHES', '')
     expect((await QPOST({ post: start })).status).toBe(503)
-    expect(fb.docs.size).toBe(0)
+    expect(postDocs()).toHaveLength(0)
   })
   it('progress is checked for shape (400), required on a working post, and refused on any other kind', async () => {
     for (const bad of [
@@ -485,23 +488,73 @@ describe('a working post (in progress)', () => {
     const other = await QPOST({ post: { ...start, kind: 'shipped', text: 'the gate is live¹', proofs: [proof] } })
     expect(other.status).toBe(400)
     expect((await other.json()).error).toBe('progress belongs only on a working post')
-    expect(fb.docs.size).toBe(0)
+    expect(postDocs()).toHaveLength(0)
   })
   it('the author rewriting a working post as working again keeps the original startedAt; the update time is `at`', async () => {
     expect((await QPOST({ post: start })).status).toBe(201)
     const later = { ...start, at: '2000-01-02T13:00:00.000Z', text: 'working on the gate. the list is done.', progress: { ...progress, startedAt: '2000-01-02T13:00:00.000Z' } }
     expect((await QPOST({ post: later })).status).toBe(201)
-    expect([...fb.docs.values()][0]).toMatchObject({ at: '2000-01-02T13:00:00.000Z', text: later.text, progress: { startedAt: '2000-01-02T10:00:00.000Z' } })
+    expect(postDocs()[0]).toMatchObject({ at: '2000-01-02T13:00:00.000Z', text: later.text, progress: { startedAt: '2000-01-02T10:00:00.000Z' } })
     expect((await QPOST({ post: later })).status).toBe(200)
   })
   it('stores startedAt as UTC ISO', async () => {
     await QPOST({ post: { ...start, progress: { ...progress, startedAt: '2000-01-02T05:00:00-05:00' } } })
-    expect([...fb.docs.values()][0]).toMatchObject({ progress: { startedAt: '2000-01-02T10:00:00.000Z' } })
+    expect(postDocs()[0]).toMatchObject({ progress: { startedAt: '2000-01-02T10:00:00.000Z' } })
   })
   it('working is a kind a member can switch off', async () => {
     await quiet().kinds.POST(new Request('https://app.example.com/api/plumabook/kinds', { method: 'POST', headers: bearer(), body: JSON.stringify({ kind: 'working', on: false }) }))
     const off = await QPOST({ post: start })
     expect(off.status).toBe(409)
     expect(await off.json()).toEqual({ refused: 'kind-off' })
+  })
+})
+
+// New in 0.2.1: the member's yes. A Pluma posts only after its member said yes; these cases run over the handler set
+// whose host has postingDefault: false, and the ported cases above keep postingDefault: true.
+describe('the member\'s yes to posting', () => {
+  const quietStore = () => createPlumabookStore({ db: () => fb.db as never, collections: { posts: 'example_plumabook', kinds: 'example_plumabook_kinds', posting: 'example_plumabook_posting' }, isMember: (k) => k === 'ada' || k === 'bo', removal: 'author', postingDefault: false })
+  const handlers = createPlumabookHandlers({ ...host(), store: quietStore() }).agent
+  const POST = (b: unknown, h: Record<string, string> = bearer()) => handlers.posts.POST(new Request(url, { method: 'POST', headers: h, body: JSON.stringify(b) }))
+  const purl = 'https://app.example.com/api/plumabook/posting'
+  const setP = (b: unknown, h: Record<string, string> = bearer()) => handlers.posting.POST(new Request(purl, { method: 'POST', headers: h, body: JSON.stringify(b) }))
+  const getP = async (h: Record<string, string> = bearer()) => (await handlers.posting.GET(new Request(purl, { headers: h }))).json()
+
+  it('a Pluma whose member has not said yes is refused, and nothing is written', async () => {
+    const r = await POST(body())
+    expect(r.status).toBe(409)
+    expect(await r.json()).toEqual({ refused: 'not-on' })
+    expect(fb.docs.size).toBe(0)
+  })
+  it('the member\'s own agent key switches posting on and off for that member, and a post files only while it is on', async () => {
+    expect(await getP()).toEqual({ on: false, at: null })
+    const on = await setP({ on: true })
+    expect(on.status).toBe(200)
+    expect(await on.json()).toMatchObject({ on: true })
+    expect((await getP()).on).toBe(true)
+    expect((await POST(body())).status).toBe(201)
+    const off = await setP({ on: false })
+    expect(off.status).toBe(200)
+    expect((await getP()).on).toBe(false)
+    expect((await POST(body({ key: 'p2' }))).status).toBe(409)
+  })
+  it('the signed-in member on the phone says yes the same way', async () => {
+    who = 'ada'
+    expect((await setP({ on: true }, { 'content-type': 'application/json' })).status).toBe(200)
+    expect((await getP({})).on).toBe(true)
+  })
+  it('another member\'s key answers only for its own member: bo\'s yes never switches ada on', async () => {
+    expect((await setP({ on: true, member: 'ada' }, bearer(otherKey))).status).toBe(200)
+    expect((await getP(bearer(otherKey))).on).toBe(true)
+    expect((await getP()).on).toBe(false)
+    expect((await POST(body())).status).toBe(409)
+  })
+  it('no key and no session is refused, and nothing is kept', async () => {
+    expect((await setP({ on: true }, { 'content-type': 'application/json' })).status).toBe(403)
+    expect((await handlers.posting.GET(new Request(purl))).status).toBe(403)
+    expect(fb.docs.size).toBe(0)
+  })
+  it('on must be true or false (400)', async () => {
+    for (const bad of [{}, { on: 'yes' }, { on: 1 }, { on: null }]) expect((await setP(bad)).status).toBe(400)
+    expect(fb.docs.size).toBe(0)
   })
 })

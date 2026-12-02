@@ -143,6 +143,19 @@ export function createPlumabookHandlers(host: HandlerHost) {
         return Response.json({ kinds: await store.kindsFor(me) })
       }),
     },
+    // Whether this member's Pluma posts at all. GET { on, at }; POST { on } answers the same. The session (the member's own
+    // tap) or the member's own agent key, which acts as exactly that member as every agent door does: a key answers only
+    // for its own member, and the body never names one. The member's Pluma asks the member before it sends on: true; the
+    // command line asks for --confirmed. No session and no key is 403.
+    posting: {
+      GET: (req: Request) => handle(async () => Response.json(await store.postingFor(await memberOrAgent(req)))),
+      POST: (req: Request) => handle(async () => {
+        const me = await memberOrAgent(req)
+        const b = await jsonObject<{ on?: unknown }>(req)
+        if (typeof b.on !== 'boolean') throw new Refusal('send { on } with on true or false', 400)
+        return Response.json(await store.setPosting(me, b.on))
+      }),
+    },
     // A member's Mac, by agent key only.
     agent: {
       // Every post any Pluma made, with what came back on each (`?since=<iso>`): author, marks, messages, removal, and a
@@ -156,11 +169,14 @@ export function createPlumabookHandlers(host: HandlerHost) {
       }),
       // { post: { ..., media?: [{ type, path, poster?, source, recipe? }] }, named?: [records the post names] }, the media's
       // paths from upload tickets: 201 { key } filed, 200 { same } already there, 409 { refused } for a removed key (forever),
-      // another member's key ('not-yours') or a kind its author switched off ('kind-off'), 422 { problems } when the proof
+      // another member's key ('not-yours'), a kind its author switched off ('kind-off') or a member who has not said yes to
+      // their Pluma posting ('not-on', checked first, before the body is read), 422 { problems } when the proof
       // rule, the do-not-contact list or the kind refuses it or a media path is not an uploaded file under the media
       // folder, and 503 { problems } while the do-not-contact list is not set.
       POST: (req: Request) => handle(async () => {
         const me = requireAgent(req)
+        // Nothing is posted until the member said yes (or the app's default is on and they never said no).
+        if (!(await store.postingFor(me)).on) return Response.json({ refused: 'not-on' }, { status: 409 })
         const body = await jsonObject<{ post?: unknown; named?: unknown }>(req)
         const post = parsePost(body.post, me)
         // The do-not-contact list first: unset, nothing is posted. It covers every word a post shows, the card's too.
@@ -231,13 +247,14 @@ export function createPlumabookHandlers(host: HandlerHost) {
   }
 
   // Every door here takes a member's machine key (their command line, their Pluma), and the screens' own doors (feed,
-  // post, kinds) also take the session. They are grouped as `agent` for that reason: a command-line contract can read a
+  // post, kinds, posting) also take the session. They are grouped as `agent` for that reason: a command-line contract can read a
   // route file that uses `Handlers.agent` as a door a key opens, and each of these does.
   return {
     agent: {
       feed: doors.read,
       post: doors.post,
       kinds: doors.kinds,
+      posting: doors.posting,
       posts: { GET: doors.agent.GET, POST: doors.agent.POST },
       engage: doors.agent.engage,
       upload: doors.agent.upload,

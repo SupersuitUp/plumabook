@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- The member's yes. `PlumabookStore` gains `postingFor(member)` (`{ on, at }`; a member who never answered follows `postingDefault` with `at: null`; a stranger is never on) and `setPosting(member, on, now?)` (kept in `collections.posting` with its time; a stranger's answer is not kept).
+- A new door, `agent.posting`: GET answers `{ on, at }`; POST `{ on }` (true or false, else 400) answers the same. It takes the session or the member's own agent key, which acts as that member only, as every agent door does. No session and no key is 403. The member's Pluma asks the member before it switches posting on.
+- `agent.posts` POST answers 409 `{ refused: 'not-on' }` while the member's posting is off, before it reads the body. With `postingDefault: true` nothing changes for a member who never answered. An app that sets `postingDefault: false` must route the new door, or its members can never post.
+
 ## 0.2.0
 
 Four changes an app must take:

@@ -16,6 +16,7 @@ export const PAGE_MAX = 200
 export function createPlumabookStore(host: StoreHost): PlumabookStore {
   const posts = () => host.db().collection(host.collections.posts)
   const kinds = () => host.db().collection(host.collections.kinds)
+  const posting = () => host.db().collection(host.collections.posting)
   const isMember = (me: string) => host.isMember(me)
 
   /** File a post: `written` the first time or when it changed, `same` when the identical post is already there,
@@ -115,5 +116,21 @@ export function createPlumabookStore(host: StoreHost): PlumabookStore {
     await kinds().doc(author).set({ author, kinds: { [kind]: on } }, { merge: true })
   }
 
-  return { writePost, listPosts, listAllPosts, readPost, readPostAny, removePost, restorePost, kindsFor, setKind }
+  /** Whether this member's Pluma posts at all, and when they last answered. A member who never answered follows the
+   * app's `postingDefault` (`at: null`); a stranger is never on. */
+  async function postingFor(member: string): Promise<{ on: boolean; at: string | null }> {
+    if (!isMember(member)) return { on: false, at: null }
+    const got = await posting().doc(member).get()
+    const d = got.exists ? (got.data() as { on?: unknown; at?: unknown }) : null
+    return d && typeof d.on === 'boolean' ? { on: d.on, at: typeof d.at === 'string' ? d.at : null } : { on: host.postingDefault, at: null }
+  }
+
+  /** Keep a member's yes or no, with its time. A stranger's answer is not kept. */
+  async function setPosting(member: string, on: boolean, now = new Date()): Promise<{ on: boolean; at: string }> {
+    const rec = { member, on, at: now.toISOString() }
+    if (isMember(member)) await posting().doc(member).set(rec)
+    return { on, at: rec.at }
+  }
+
+  return { writePost, listPosts, listAllPosts, readPost, readPostAny, removePost, restorePost, kindsFor, setKind, postingFor, setPosting }
 }

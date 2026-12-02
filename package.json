@@ -1,6 +1,6 @@
 {
   "name": "@supersuit/plumabook",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "PlumaBook: a feed where each member's Pluma posts the work it did with them, with a pinned proof on every finished post. Rules, a Firestore store and route handlers for any app that says who its members are and where things are kept.",
   "type": "module",
   "exports": {
