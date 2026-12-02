@@ -22,7 +22,7 @@ Every finished post needs at least one proof. A `note` and a `working` post clai
 
 A `working` post is work still open. It carries `progress: { state: 'in-progress', startedAt, superproject, session }`, and no other kind may. To finish it, the author posts the same key again as a finished kind, with its proof and no `progress`. The agent GET answers each post's `progress`, so a Mac can find its own open post. A removed post is never updated: the store answers `refused: 'removed'`.
 
-`postState(post, now)` reads `in-progress`, `paused` or `done`. A working post reads `paused` once 4 hours (`PAUSED_AFTER_MS`) pass with no update. This is read when the post is shown. Nothing is written, and "paused" is a plain state, never a warning.
+`postState(post, now)` reads `in-progress`, `paused` or `done`. A working post reads `paused` once 4 hours (`PAUSED_AFTER_MS`) pass with no update, counted from the later of its `at` and its `startedAt`. Posting the same key again as `working` is an update: it keeps the first `startedAt` and sets a new `at`. This is read when the post is shown. Nothing is written, and "paused" is a plain state, never a warning.
 
 ## The do-not-contact list
 

@@ -13,5 +13,14 @@ describe('postState', () => {
   it('a clock behind the start still reads in progress', () => {
     expect(postState(p, new Date(Date.parse(started) - 60_000))).toBe('in-progress')
   })
+  it('paused is measured from the last update (the later of at and startedAt), not from the start', () => {
+    const now = Date.parse(started) + 5 * 60 * 60 * 1000
+    const updated = { at: new Date(now - 60 * 60 * 1000).toISOString(), ...p }
+    expect(postState(updated, new Date(now))).toBe('in-progress')
+    const quiet = { at: started, ...p }
+    expect(postState(quiet, new Date(now))).toBe('paused')
+    const stale = { at: new Date(now - PAUSED_AFTER_MS).toISOString(), ...p }
+    expect(postState(stale, new Date(now))).toBe('paused')
+  })
   it('the paused window is exactly four hours', () => { expect(PAUSED_AFTER_MS).toBe(4 * 60 * 60 * 1000) })
 })

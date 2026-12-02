@@ -487,6 +487,13 @@ describe('a working post (in progress)', () => {
     expect((await other.json()).error).toBe('progress belongs only on a working post')
     expect(fb.docs.size).toBe(0)
   })
+  it('the author rewriting a working post as working again keeps the original startedAt; the update time is `at`', async () => {
+    expect((await QPOST({ post: start })).status).toBe(201)
+    const later = { ...start, at: '2000-01-02T13:00:00.000Z', text: 'working on the gate. the list is done.', progress: { ...progress, startedAt: '2000-01-02T13:00:00.000Z' } }
+    expect((await QPOST({ post: later })).status).toBe(201)
+    expect([...fb.docs.values()][0]).toMatchObject({ at: '2000-01-02T13:00:00.000Z', text: later.text, progress: { startedAt: '2000-01-02T10:00:00.000Z' } })
+    expect((await QPOST({ post: later })).status).toBe(200)
+  })
   it('stores startedAt as UTC ISO', async () => {
     await QPOST({ post: { ...start, progress: { ...progress, startedAt: '2000-01-02T05:00:00-05:00' } } })
     expect([...fb.docs.values()][0]).toMatchObject({ progress: { startedAt: '2000-01-02T10:00:00.000Z' } })

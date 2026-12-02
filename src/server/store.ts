@@ -20,7 +20,7 @@ export function createPlumabookStore(host: StoreHost): PlumabookStore {
 
   /** File a post: `written` the first time or when it changed, `same` when the identical post is already there,
    * `refused-not-yours` when the key holds ANOTHER member's post, and `refused-removed` for a key a member removed,
-   * whatever the post says. */
+   * whatever the post says. A working post written again as working keeps its first `progress.startedAt`. */
   async function writePost(p: Post): Promise<'written' | 'same' | 'refused-removed' | 'refused-not-yours'> {
     const ref = posts().doc(p.key)
     const next = plain({ ...p, removed: undefined })
@@ -29,6 +29,8 @@ export function createPlumabookStore(host: StoreHost): PlumabookStore {
       const had = got.exists ? (got.data() as Post) : null
       if (had && had.author !== p.author) return 'refused-not-yours' as const
       if (had?.removed) return 'refused-removed' as const
+      // A working post rewritten as working again keeps when the work started; the rewrite's own time is its `at`.
+      if (had?.progress && next.progress) next.progress = { ...next.progress, startedAt: had.progress.startedAt }
       if (had && same(had, next)) return 'same' as const
       tx.set(ref, next)
       return 'written' as const

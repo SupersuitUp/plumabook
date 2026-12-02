@@ -5,10 +5,13 @@ import type { Post } from './types.js'
 export const PAUSED_AFTER_MS = 4 * 60 * 60 * 1000
 export type PostState = 'in-progress' | 'paused' | 'done'
 
-/** How a post reads at `now`: done when it carries no progress, paused 4 hours after it started, else in progress.
- *  A clock behind the start reads in progress. */
-export function postState(post: Pick<Post, 'progress'>, now: Date): PostState {
+/** How a post reads at `now`: done when it carries no progress, paused once 4 hours pass with no update, else in progress.
+ *  The last update is the later of the post's `at` (each rewrite sets it) and its progress's `startedAt`; `at` may be left
+ *  out, and then the start is the last update. A clock behind the last update reads in progress. */
+export function postState(post: Pick<Post, 'progress'> & Partial<Pick<Post, 'at'>>, now: Date): PostState {
   const p = post.progress
   if (!p || p.state !== 'in-progress') return 'done'
-  return now.getTime() - Date.parse(p.startedAt) >= PAUSED_AFTER_MS ? 'paused' : 'in-progress'
+  const at = post.at ? Date.parse(post.at) : Number.NaN
+  const last = Number.isNaN(at) ? Date.parse(p.startedAt) : Math.max(at, Date.parse(p.startedAt))
+  return now.getTime() - last >= PAUSED_AFTER_MS ? 'paused' : 'in-progress'
 }
