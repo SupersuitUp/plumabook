@@ -420,3 +420,81 @@ describe('removal by the author only', () => {
     expect((await authorOnly.post.DELETE(new Request('https://app.example.com/api/plumabook/posts/p1', { method: 'DELETE', headers: bearer() }), ctx('p1'))).status).toBe(200)
   })
 })
+
+// New in 0.2.0: the working post. These posting cases run over a second handler set whose host has postingDefault: false;
+// the ported cases above keep postingDefault: true.
+describe('a working post (in progress)', () => {
+  const quietHost = (): HandlerHost => ({ ...host(), store: createPlumabookStore({ db: () => fb.db as never, collections: { posts: 'example_plumabook', kinds: 'example_plumabook_kinds', posting: 'example_plumabook_posting' }, isMember: (k) => k === 'ada' || k === 'bo', removal: 'any-member', postingDefault: false }) })
+  const quiet = () => createPlumabookHandlers(quietHost()).agent
+  const QPOST = (b: unknown, h: Record<string, string> = bearer()) => quiet().posts.POST(new Request(url, { method: 'POST', headers: h, body: JSON.stringify(b) }))
+  const progress = { state: 'in-progress', startedAt: '2000-01-02T10:00:00.000Z', superproject: 'the-gate', session: 's1' }
+  const start = { key: 'w1', kind: 'working', at: '2000-01-02T10:00:00.000Z', text: 'working on the gate', caption: '', proofs: [], repos: [], progress }
+
+  it('a working post is filed with its progress; the author updates the same key with proof and the progress goes', async () => {
+    expect((await QPOST({ post: start })).status).toBe(201)
+    const done = { ...start, kind: 'shipped', text: 'the gate is live¹', proofs: [proof], repos: ['widgets'], progress: undefined }
+    expect((await QPOST({ post: done })).status).toBe(201)
+    const one = await (await quiet().feed.GET(new Request('https://app.example.com/api/plumabook?key=w1', { headers: bearer() }))).json()
+    expect(one.post.post.kind).toBe('shipped')
+    expect(one.post.post.progress).toBeUndefined()
+  })
+  it('the agent GET answers each post\'s progress, so a Mac can find its own open post to update', async () => {
+    await QPOST({ post: start })
+    const out = await (await quiet().posts.GET(new Request(url, { headers: bearer() }))).json()
+    expect(out.posts[0]).toMatchObject({ key: 'w1', kind: 'working', own: true, removed: false, progress })
+    await QPOST({ post: { ...start, kind: 'shipped', text: 'the gate is live¹', proofs: [proof], progress: undefined } })
+    const after = await (await quiet().posts.GET(new Request(url, { headers: bearer() }))).json()
+    expect(after.posts[0].progress).toBeUndefined()
+  })
+  it('a removed open post is never adopted for an update: 409 removed, and it stays removed and in progress', async () => {
+    await QPOST({ post: start })
+    expect((await quiet().post.DELETE(new Request('https://app.example.com/api/plumabook/posts/w1', { method: 'DELETE', headers: bearer(otherKey) }), ctx('w1'))).status).toBe(200)
+    const res = await QPOST({ post: { ...start, kind: 'shipped', text: 'the gate is live¹', proofs: [proof], progress: undefined } })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ refused: 'removed' })
+    const out = await (await quiet().posts.GET(new Request(url, { headers: bearer() }))).json()
+    expect(out.posts[0]).toMatchObject({ key: 'w1', kind: 'working', removed: true, progress })
+  })
+  it('a finished post with no proof is 422; a working post with a proof is 422; nothing is stored', async () => {
+    const none = await QPOST({ post: { ...start, kind: 'shipped', progress: undefined } })
+    expect(none.status).toBe(422)
+    expect((await none.json()).problems).toContain('a finished post needs at least one proof')
+    const proved = await QPOST({ post: { ...start, text: 'working on the gate¹', proofs: [proof] } })
+    expect(proved.status).toBe(422)
+    expect((await proved.json()).problems).toContain('a working post claims nothing done, so it carries no proof')
+    expect(fb.docs.size).toBe(0)
+  })
+  it('the do-not-contact list still covers a working post\'s words and its superproject', async () => {
+    expect((await QPOST({ post: { ...start, text: 'working with Zed Quill on the gate' } })).status).toBe(422)
+    expect((await QPOST({ post: { ...start, progress: { ...progress, superproject: 'mara' } } })).status).toBe(422)
+    vi.stubEnv('PLUMABOOK_DNC_HASHES', '')
+    expect((await QPOST({ post: start })).status).toBe(503)
+    expect(fb.docs.size).toBe(0)
+  })
+  it('progress is checked for shape (400), required on a working post, and refused on any other kind', async () => {
+    for (const bad of [
+      { ...progress, startedAt: 'yesterday' },
+      { ...progress, superproject: 'has space' },
+      { ...progress, superproject: '' },
+      { ...progress, session: 'a'.repeat(65) },
+      { ...progress, session: 's/1' },
+      { ...progress, state: 'done' },
+      'in-progress',
+    ]) expect((await QPOST({ post: { ...start, progress: bad } })).status).toBe(400)
+    expect((await QPOST({ post: { ...start, progress: undefined } })).status).toBe(400)
+    const other = await QPOST({ post: { ...start, kind: 'shipped', text: 'the gate is live¹', proofs: [proof] } })
+    expect(other.status).toBe(400)
+    expect((await other.json()).error).toBe('progress belongs only on a working post')
+    expect(fb.docs.size).toBe(0)
+  })
+  it('stores startedAt as UTC ISO', async () => {
+    await QPOST({ post: { ...start, progress: { ...progress, startedAt: '2000-01-02T05:00:00-05:00' } } })
+    expect([...fb.docs.values()][0]).toMatchObject({ progress: { startedAt: '2000-01-02T10:00:00.000Z' } })
+  })
+  it('working is a kind a member can switch off', async () => {
+    await quiet().kinds.POST(new Request('https://app.example.com/api/plumabook/kinds', { method: 'POST', headers: bearer(), body: JSON.stringify({ kind: 'working', on: false }) }))
+    const off = await QPOST({ post: start })
+    expect(off.status).toBe(409)
+    expect(await off.json()).toEqual({ refused: 'kind-off' })
+  })
+})

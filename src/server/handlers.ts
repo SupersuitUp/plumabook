@@ -2,7 +2,7 @@ import { proofContext } from '../context.js'
 import { DNC_UNSET, dncSet } from '../dnc.js'
 import { wordsRefusal } from '../gate.js'
 import { bareHashProblems, proofProblems } from '../proof.js'
-import { KINDS, type Post, type Proof } from '../types.js'
+import { KINDS, type Post, type Progress, type Proof } from '../types.js'
 import { createFeed } from './feed.js'
 import type { HandlerHost } from './host.js'
 import { handle as handleWith, jsonObject, Refusal } from './http.js'
@@ -15,6 +15,8 @@ import { mediaProblems, parseMedia } from './media.js'
 const SLUG = /^[a-z][a-z0-9-]{0,31}$/
 const KEY = /^[A-Za-z0-9_-]{1,64}$/
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/
+const SUPERPROJECT = /^[\w.-]{1,100}$/
+const SESSION = /^[\w-]{1,64}$/
 
 const str = (v: unknown, max: number, what: string, min = 0): string => {
   if (typeof v !== 'string' || v.length < min || v.length > max) throw new Refusal(`${what} must be text of ${min === 0 ? 'at most' : `${min} to`} ${max} characters`, 400)
@@ -45,7 +47,23 @@ export function parsePost(raw: unknown, author: string): Post {
     const n = (v: unknown) => (Number.isFinite(v) && (v as number) >= 0 ? Math.floor(v as number) : 0)
     post.card = { repo: str(c.repo, 100, 'card repo'), line: str(c.line, 300, 'card line'), files: n(c.files), added: n(c.added), removed: n(c.removed) }
   }
+  // A working post carries its progress, and only a working post does. Rewriting the key as a finished post drops it.
+  if (kind === 'working') post.progress = parseProgress(b.progress)
+  else if (b.progress !== undefined && b.progress !== null) throw new Refusal('progress belongs only on a working post', 400)
   return post
+}
+
+function parseProgress(raw: unknown): Progress {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Refusal('a working post carries its progress: { state: \'in-progress\', startedAt, superproject, session }', 400)
+  const o = raw as Record<string, unknown>
+  if (o.state !== 'in-progress') throw new Refusal('progress state must be in-progress', 400)
+  const startedAt = str(o.startedAt, 40, 'progress startedAt', 1)
+  if (!ISO.test(startedAt) || Number.isNaN(Date.parse(startedAt))) throw new Refusal('progress startedAt must be an ISO time', 400)
+  const superproject = str(o.superproject, 100, 'progress superproject', 1)
+  if (!SUPERPROJECT.test(superproject)) throw new Refusal('progress superproject is letters, numbers, dots, dashes and underscores, at most 100', 400)
+  const session = str(o.session, 64, 'progress session', 1)
+  if (!SESSION.test(session)) throw new Refusal('progress session is letters, numbers, dashes and underscores, at most 64', 400)
+  return { state: 'in-progress', startedAt: new Date(startedAt).toISOString(), superproject, session }
 }
 
 const isKind = (k: string) => (KINDS as readonly string[]).includes(k)
@@ -127,7 +145,8 @@ export function createPlumabookHandlers(host: HandlerHost) {
     },
     // A member's Mac, by agent key only.
     agent: {
-      // Every post any Pluma made, with what came back on each (`?since=<iso>`): author, marks, messages, removal.
+      // Every post any Pluma made, with what came back on each (`?since=<iso>`): author, marks, messages, removal, and a
+      // working post's progress (so a Mac finds its own open post to update; a removed one answers 409 removed on update).
       GET: (req: Request) => handle(async () => {
         const me = requireAgent(req)
         const rawSince = new URL(req.url).searchParams.get('since') ?? undefined
@@ -146,7 +165,7 @@ export function createPlumabookHandlers(host: HandlerHost) {
         const post = parsePost(body.post, me)
         // The do-not-contact list first: unset, nothing is posted. It covers every word a post shows, the card's too.
         post.media = parseMedia((body.post as { media?: unknown }).media)
-        const blocked = dncGate([post.text, post.caption, post.card?.line ?? '', post.card?.repo ?? '', ...post.media.map((m) => (m.recipe ? JSON.stringify(m.recipe) : ''))])
+        const blocked = dncGate([post.text, post.caption, post.card?.line ?? '', post.card?.repo ?? '', post.progress?.superproject ?? '', ...post.media.map((m) => (m.recipe ? JSON.stringify(m.recipe) : ''))])
         if (blocked) return blocked
         const problems = [...proofProblems(post, proofContext(body.named)), ...(post.card ? [...bareHashProblems('card line', post.card.line), ...bareHashProblems('card repo', post.card.repo)] : [])]
         if (problems.length) return Response.json({ problems }, { status: 422 })

@@ -27,6 +27,10 @@ export function proofProblems(
   }
   for (const m of words.matchAll(HASH)) if (!near(words, m.index ?? 0, m[0].length)) out.push(`names "${m[0]}" beside no proof mark`)
   if (post.kind === 'dream' && post.proofs.length < 2) out.push('a dream needs at least two proofs')
+  // A note and a working post claim nothing done, so they carry no proof; every other post is finished work and needs one.
+  const proofless = post.kind === 'note' || post.kind === 'working'
+  if (post.kind === 'working' && post.proofs.length) out.push('a working post claims nothing done, so it carries no proof')
+  if (!proofless && !post.proofs.length) out.push('a finished post needs at least one proof')
   return out
 }
 

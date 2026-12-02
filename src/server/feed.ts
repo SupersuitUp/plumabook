@@ -42,11 +42,12 @@ export function createFeed(host: Pick<HandlerHost, 'store' | 'discussion' | 'sig
     return p ? feedPost(me, p) : null
   }
 
-  /** Every post, with what came back on each, for a Pluma's next run: author, marks, each message (so a "pluma, ..." comment can be read) and whether it was removed. */
+  /** Every post, with what came back on each, for a Pluma's next run: author, marks, each message (so a "pluma, ..." comment
+   * can be read), whether it was removed, and a working post's progress (so its session's Mac can find its open post). */
   async function postsWithReactions(me: string, posts: Post[]) {
     return Promise.all(posts.map(async (p) => {
       const d = await discussionOf(me, p.key)
-      return { key: p.key, author: p.author, own: p.author === me, kind: p.kind, at: p.at, reactions: d.reactions, messages: d.messages.map((m) => ({ by: m.by, text: m.text, at: m.at, pluma: m.by.endsWith(PLUMA) })), removed: !!p.removed }
+      return { key: p.key, author: p.author, own: p.author === me, kind: p.kind, at: p.at, reactions: d.reactions, messages: d.messages.map((m) => ({ by: m.by, text: m.text, at: m.at, pluma: m.by.endsWith(PLUMA) })), removed: !!p.removed, ...(p.progress ? { progress: p.progress } : {}) }
     }))
   }
 
