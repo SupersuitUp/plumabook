@@ -172,24 +172,30 @@ export function makePlainOutlet(deps = {}) {
           const broken = lines.map((p) => proofProblems({ kind: p.kind, text: p.text, caption: p.caption ?? '', proofs: p.proofs ?? [] }, { doNotContact: [], recordNames: [] })).find((x) => x.length)
           if (broken) { say(`${post.key} breaks the proof rule (${broken.join('; ')}), so it is never sent`); removed.push(key); continue }
           if (dry) { for (const p of lines) say(`would post [${p.kind}] ${p.text}`); failed.push({ key, reason: 'dry run: nothing was sent' }); continue }
-          let missing = null
-          for (const p of lines.flatMap((l) => l.proofs ?? [])) if (!(await (deps.exists ?? defaultExists)(p.url))) { missing = p; break }
-          if (missing) { failed.push({ key, reason: `proof ${missing.n} was not found on GitHub yet, so the post was kept for the next run` }); continue }
           door ??= makeDoor({ url: s.url ?? null, urlEnv: s.urlEnv, keyEnv: s.keyEnv, keyHeader: s.keyHeader, member: s.member ?? null })
-          // One post per session per superproject: with an open post from this session, every line folds into it.
-          let posts = lines
-          if (post.adopt === true && post.session) {
-            const since = new Date(now().getTime() - s.lookbackDays * 86_400_000).toISOString()
-            const adopted = adoptOpenKey(post, (await door.feedAndMe(since)).posts, { session: post.session })
-            if (adopted.key !== post.key) {
-              const { post: one, dropped } = foldLines(lines, { key: adopted.key })
-              if (dropped.length) say(`${adopted.key} holds the newest ${lines.length - dropped.length} of ${lines.length} lines; ${dropped.length} did not fit in one post and were left out`)
-              posts = [one]
+          // One post per session per superproject: every line folds into one post, under the key of this session's open
+          // post when there is one, else under the newest line's own key.
+          let one = post
+          if (post.kind === 'shipped' && Array.isArray(post.lines) && post.lines.length) {
+            let fold = post.key
+            if (post.adopt === true && post.session) {
+              const since = new Date(now().getTime() - s.lookbackDays * 86_400_000).toISOString()
+              fold = adoptOpenKey(post, (await door.feedAndMe(since)).posts, { session: post.session }).key
             }
+            const folded = foldLines(lines, { key: fold })
+            if (folded.dropped.length) say(`${fold} holds the newest ${lines.length - folded.dropped.length} of ${lines.length} lines; ${folded.dropped.length} did not fit in one post and were left out`)
+            one = folded.post
           }
+          // Only the proofs the post carries are checked, so a line left out never holds it.
+          let missing = null
+          for (const p of one.proofs ?? []) if (!(await (deps.exists ?? defaultExists)(p.url))) { missing = p; break }
+          if (missing) { failed.push({ key, reason: `proof ${missing.n} was not found on GitHub yet, so the post was kept for the next run` }); continue }
+          const posts = [one]
           let outcome = 'sent'
           for (const p of posts) { const o = await send({ ...p }); if (o !== 'sent') { outcome = o; if (o === 'not-on') break } }
           // not-on: the member said no, so the post is dropped, never held: holding it would publish this work once they say yes.
+          // The runner's receipt says "removed" because context-river has no "dropped" outcome; the outlet's own log line
+          // (send, above) is the true reason.
           if (outcome !== 'sent') removed.push(key)
         } catch (e) {
           failed.push({ key, reason: msg(e) })
@@ -227,7 +233,10 @@ export function installOutlet({ workspace, url, keyEnv, keyHeader = 'authorizati
   if (!workspace) throw new Error('name the company workspace')
   let u
   try { u = new URL(String(url)) } catch { u = null }
-  if (!u || u.protocol !== 'https:') throw new Error(`the app's url must be an https:// address, not ${JSON.stringify(url ?? '')}`)
+  // A url can carry user:pass@; a refusal never repeats it.
+  const shown = String(url ?? '').replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]*@/i, '$1***@')
+  if (!u || u.protocol !== 'https:') throw new Error(`the app's url must be an https:// address, not ${JSON.stringify(shown)}`)
+  if (u.username || u.password) throw new Error(`the app's url must not carry sign-in details, not ${JSON.stringify(shown)}`)
   if (!ENV_NAME.test(String(keyEnv ?? ''))) throw new Error(`the key variable must be an environment variable name like ACME_AGENT_KEY, not ${JSON.stringify(keyEnv ?? '')}`)
   const header = String(keyHeader || 'authorization').toLowerCase()
   if (!HEADER.test(header)) throw new Error(`the key header must be an HTTP header name, not ${JSON.stringify(keyHeader)}`)

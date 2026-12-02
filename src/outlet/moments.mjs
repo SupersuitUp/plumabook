@@ -60,8 +60,8 @@ const MARKS = ['¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹']
 
 /** The ended moment's posts: ONE group for each superproject this session landed lines for (the named superprojects, or
  * all when none are named). The group is the newest line's post, carrying every line of that superproject in `lines`,
- * newest first. At publish time a group whose session has an open post is folded into that one post (foldLines); a group
- * with no open post sends each line on its own key, as before. */
+ * newest first. At publish time the group is folded into one post (foldLines): under the session's open post's key when
+ * there is one, else under the newest line's own key. */
 export function endedPosts(payload, rows, { repo }) {
   if (payload?.moment !== 'ended' || !payload.session) return []
   const only = Array.isArray(payload.superprojects) && payload.superprojects.length ? new Set(payload.superprojects) : null
@@ -81,9 +81,10 @@ export function endedPosts(payload, rows, { repo }) {
   return out
 }
 
-/** One superproject's lines folded into ONE finished post under `key` (the session's open post): oldest line first, each
- * with its own proof mark. Within the app's limits (TEXT_MAX characters, PROOFS_MAX proofs) the newest lines that fit are
- * kept and the rest are named in `dropped`. -> { post, dropped } */
+/** One superproject's lines folded into ONE finished post under `key` (the session's open post, else the newest line's
+ * own key): oldest line first, each with its own proof mark. Within the app's limits (TEXT_MAX characters, PROOFS_MAX
+ * proofs) the newest lines that fit are kept and the rest are named in `dropped`; a newest line too long on its own is cut
+ * to fit with "...", so the text is never empty. -> { post, dropped } */
 export function foldLines(lines, { key }) {
   const newest = [...(lines ?? [])].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
   const words = (p) => p.text.replace(/[¹²³⁴⁵⁶⁷⁸⁹]+$/u, '')
@@ -98,6 +99,11 @@ export function foldLines(lines, { key }) {
     if (kept.length >= PROOFS_MAX) break
     if (build([...kept, line]).text.length > TEXT_MAX) break
     kept.push(line)
+  }
+  // The newest line alone is longer than a post may be: it is cut to fit, with a plain ellipsis, never sent empty.
+  if (!kept.length && newest.length) {
+    const room = TEXT_MAX - MARKS[0].length - 3
+    kept.push({ ...newest[0], text: `${words(newest[0]).slice(0, room).trimEnd()}...${MARKS[0]}` })
   }
   const { text, proofs } = build(kept)
   const repos = [...new Set(proofs.map((p) => p.repo))]

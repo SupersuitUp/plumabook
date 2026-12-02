@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineOutlet, openReceipts, runOutlet } from '@supersuit/context-river'
-import { makeDoor, makePlainOutlet, plainSources, workingKey, foldLines, TEXT_MAX, PROOFS_MAX } from '../../src/outlet/outlet.mjs'
+import { makeDoor, makePlainOutlet, plainSources, workingKey, foldLines, shippedKey, TEXT_MAX, PROOFS_MAX } from '../../src/outlet/outlet.mjs'
 import plainOutlet from '../../src/outlet/outlet.mjs'
 
 const NOW = new Date('2026-12-01T22:00:00.000Z')
@@ -106,13 +106,32 @@ test('two landed lines for one superproject become one post under the open key, 
   for (const k of ['project', 'session', 'adopt', 'lines']) assert.equal(k in p, false)
 })
 
-test('with no open post from this session, each line posts on its own key, as before', async () => {
+test('with no open post from this session, the lines still fold into one post, under the newest line\'s own key', async () => {
   const door = fakeDoor({ feed: [{ ...open, progress: { ...open.progress, session: 's2' } }] })
   const [item] = await endedItems()
   assert.deepEqual(await outletWith(door).publish({ key: item.id, items: [item] }, ctx(null)), {})
-  assert.equal(door.sent.length, 2)
-  assert.ok(door.sent.every((p) => p.key !== open.key && p.proofs.length === 1))
-  for (const p of door.sent) for (const k of ['project', 'session', 'adopt', 'lines']) assert.equal(k in p, false)
+  assert.equal(door.sent.length, 1)
+  const p = door.sent[0]
+  assert.equal(p.key, shippedKey(rows[0]))
+  assert.notEqual(p.key, open.key)
+  assert.equal(p.text, 'reminder copy written¹. the overdue list sends its first reminder²')
+  assert.deepEqual(p.proofs.map((x) => [x.n, x.ref]), [[1, SHA.replace('a1', 'b2')], [2, SHA]])
+  for (const k of ['project', 'session', 'adopt', 'lines']) assert.equal(k in p, false)
+})
+
+test('a line that did not fit is never checked, so its missing proof does not hold the post', async () => {
+  const lostSha = 'f'.repeat(39) + '0'
+  const many = Array.from({ length: 10 }, (_, i) => ({ ...rows[0], day: `2026-12-01T21:${String(10 + i).padStart(2, '0')}:00Z`, text: `step ${i}`, commit: i === 0 ? lostSha : SHA }))
+  const items = (await plainSources({ log: () => {}, now: () => NOW, history: async () => many }).ended
+    .gather(ctx({ moment: 'ended', session: 's1', superprojects: [] }))).map((it) => ({ ...it, source: 'ended' }))
+  const asked = []
+  const door = fakeDoor()
+  const r = await outletWith(door, { exists: async (url) => { asked.push(url); return !url.endsWith(lostSha) } }).publish({ key: 'b', items }, ctx(null))
+  assert.deepEqual(r, {})
+  assert.equal(door.sent.length, 1)
+  assert.equal(door.sent[0].proofs.length, PROOFS_MAX)
+  assert.ok(asked.every((u) => !u.endsWith(lostSha)))
+  assert.doesNotMatch(door.sent[0].text, /step 0¹/)
 })
 
 test('folding keeps the newest lines that fit the app\'s limits and names the rest', () => {
@@ -129,6 +148,12 @@ test('folding keeps the newest lines that fit the app\'s limits and names the re
   assert.deepEqual(cut.post.proofs.map((p) => p.n), [1])
   assert.match(cut.post.text, /^b+¹$/)
   assert.deepEqual(cut.dropped.map((d) => d.key), ['k1'])
+  const huge = foldLines([line(1, 'c'.repeat(2500))], { key: 'w-open' })
+  assert.ok(huge.post.text.length <= TEXT_MAX)
+  assert.ok(huge.post.text.length > 1900)
+  assert.match(huge.post.text, /^c+\.\.\.¹$/)
+  assert.deepEqual(huge.post.proofs.map((p) => p.n), [1])
+  assert.deepEqual(huge.dropped, [])
 })
 
 test('a 409 not-on is dropped and said as not-on: nothing stays pending, and the next run does not send it', async () => {

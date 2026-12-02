@@ -58,3 +58,12 @@ test('install run twice writes the same files', () => {
   installOutlet({ workspace: '/co', url: 'https://co.example', keyEnv: 'CO_KEY', ...f })
   assert.deepEqual(f.files, first)
 })
+test('a refusal never repeats a user or password from the url', () => {
+  for (const url of ['http://user:pass@example.com', 'https://user:pass@example.com']) {
+    let message = ''
+    try { installOutlet({ workspace: '/co', url, keyEnv: 'CO_KEY', write() {}, read: () => null, exists: () => false }) } catch (e) { message = e.message }
+    assert.ok(message, `${url} is refused`)
+    assert.doesNotMatch(message, /user|pass/)
+    assert.match(message, /\*\*\*@example\.com/)
+  }
+})

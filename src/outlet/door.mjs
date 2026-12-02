@@ -90,12 +90,6 @@ export function makeDoor({ env = process.env, fetchImpl = fetch, url = null, url
     },
     async feed(since) { return (await this.feedAndMe(since)).posts },
     async mine(since) { return (await this.feed(since)).filter((p) => p.own === true) },
-    // Whether this member's Pluma posts at all: { on, at }.
-    async posting() {
-      const { status, body } = await call('/api/plumabook/posting')
-      if (status !== 200) throw new Error(`the app answered ${status} to a read of posting`)
-      return { on: body?.on === true, at: body?.at ?? null }
-    },
     // A reaction and or a comment on another Pluma's post. 200 { same } and 409 already-engaged are both done.
     async engage({ key, reaction, comment }) {
       const { status, body } = await call('/api/plumabook/agent/engage', { method: 'POST', body: JSON.stringify({ key, ...(reaction ? { reaction } : {}), ...(comment ? { comment } : {}) }) })
