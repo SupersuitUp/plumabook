@@ -61,3 +61,25 @@ it('a single listed word after a possessive is the owned thing; elsewhere, and a
     expect(hit(['mac'], t)).toBe(1)
   expect(hit(['zed quill'], "dana's Zed Quill")).toBe(1)
 })
+
+// A proof mark is a superscript digit (proof.ts: ¹ to ⁹, one per proof, so ¹² is two marks side by side). NFKC turns a
+// superscript into a plain digit, so a mark glued to a name used to make one word ("Quill¹" read as "quill1") and the
+// listed name passed. A mark is a break, like any punctuation, in the text and in a list entry alike.
+it('a listed name written right before a proof mark refuses, whatever the mark', () => {
+  const hit = (listed: string, text: string) => dncProblems([text], dncSet(env(listed))!).length
+  for (const mark of ['¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹', '¹²', '³⁴⁵']) {
+    expect(hit('Zed Quill', `met Zed Quill${mark} today`)).toBe(1)
+    expect(hit('Zed Quill', `met Zed Quill${mark}`)).toBe(1)
+    expect(hit('Zed Quill', `met Zed Quill${mark}, then left`)).toBe(1)
+    expect(hit('Zed Quill', `met Zed Quill's${mark} desk`)).toBe(1)
+    expect(hit('Zed', `thanks Zed${mark}!`)).toBe(1)
+    expect(hit('Ann Marie Quill', `with Ann Marie Quill${mark} here`)).toBe(1)
+  }
+  expect(hit('Zed Quill', 'Zed¹ Quill² shipped it')).toBe(1)
+  expect(normalizeName('Zed Quill¹²')).toBe('zed quill')
+  expect(normalizeName('Zed Quill₁')).toBe('zed quill')
+})
+it('a proof mark after a possessive thing still does not refuse a single listed word', () => {
+  expect(dncProblems(["picture made on dana's mac¹"], dncSet(env('mac'))!)).toEqual([])
+  expect(dncProblems(['the gate landed¹ and the panel reads it²'], dncSet(env('zed quill', 'mara'))!)).toEqual([])
+})

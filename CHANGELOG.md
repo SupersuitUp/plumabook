@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- The do-not-contact check now refuses a listed name written right before a proof mark. Before, "met Zed Quill¹" passed, because the mark was read as part of the last word. Superscript and subscript digits now break words the way punctuation does, in texts and in list entries alike.
+- `normalizeName` changes only for text that holds those digits, so hashes made with `dncHash` from plain names stay the same. A copy of this check on another machine must make the same change to keep its parity test green.
+
 ## 0.1.0
 
 First release, moved from an app's own PlumaBook tile with its tests, with no change in behaviour.

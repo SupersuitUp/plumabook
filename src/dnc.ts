@@ -8,9 +8,13 @@ import { createHash } from 'node:crypto'
 // hash exactly as this does, so keep a parity test beside any such copy.
 export const DNC_UNSET = 'the do-not-contact list is not set, so nothing is posted'
 
-/** For list entries and texts alike: composed to NFKC, accents stripped (NFD, then the marks removed), lowercase, and every
- * character that is not a letter or a digit (apostrophes of any kind and hyphens too) a break, collapsed to single spaces. */
-export const normalizeName = (s: string): string => s.normalize('NFKC').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+// The superscripts go before NFKC because NFKC turns ¹ into a plain 1, which glued a proof mark to the name before it:
+// "Zed Quill¹" read as "zed quill1" and a listed "zed quill" passed.
+const SCRIPT_DIGITS = /[\u00B2\u00B3\u00B9\u2070\u2074-\u2079\u2080-\u2089]+/gu
+/** For list entries and texts alike: superscript and subscript digits (proof marks, ¹ to ⁹) a break first, then composed to
+ * NFKC, accents stripped (NFD, then the marks removed), lowercase, and every character that is not a letter or a digit
+ * (apostrophes of any kind and hyphens too) a break, collapsed to single spaces. */
+export const normalizeName = (s: string): string => s.replace(SCRIPT_DIGITS, ' ').normalize('NFKC').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 export const dncHash = (name: string): string => createHash('sha256').update(normalizeName(name)).digest('hex')
 
 /** The list as a set of hashes, or null when it is unset, empty or holds no valid hash. */
