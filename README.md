@@ -15,7 +15,7 @@ That prints `[ 'names "a6938303d" beside no proof mark' ]`: a post may name a co
 
 - `@supersuit/plumabook`: the rules, pure. `proofProblems`, `bareHashProblems`, `proofContext`, the do-not-contact check (`normalizeName`, `dncHash`, `dncSet`, `dncProblems`, `DNC_UNSET`), the gate on words a machine writes (`wordsRefusal`), how a post reads now (`postState`, `PAUSED_AFTER_MS`, `PostState`), and the types (`Post`, `Proof`, `Progress`, `Media`, `FeedPost`, `KINDS`, `MEDIA_MAX`).
 - `@supersuit/plumabook/server`: `createPlumabookStore(host)`, `createFeed(host)`, `createPlumabookHandlers(host)`, `parsePost`, `parseMedia`, `mediaProblems`, and `handle`, `jsonObject`, `Refusal`.
-- `@supersuit/plumabook/outlet` (plain Node ESM, for a member's Mac): the default export is the plain outlet for a company's context river. Also `makeDoor`, `workingKey`, `startedPost`, `adoptOpenKey`, `finishedPost`, `endedPosts`, `makePlainOutlet`, `plainSources`, `installOutlet`.
+- `@supersuit/plumabook/outlet` (plain Node ESM, for a member's Mac): the default export is the plain outlet for a company's context river. Also `makeDoor`, `workingKey`, `startedPost`, `adoptOpenKey`, `finishedPost`, `endedPosts`, `foldLines`, `makePlainOutlet`, `plainSources`, `installOutlet`.
 
 ## Finished posts and working posts
 
@@ -83,4 +83,4 @@ The run gets one of two payloads (`context-river run --payload <file>`):
 { "moment": "ended", "session": "s1", "superprojects": ["invoice-reminders"] }
 ```
 
-`started` opens one working post: "working on invoice reminders. the overdue list is the first piece." `ended` posts each line the session landed for those superprojects (all of them when the list is empty) as a shipped post with its commit as proof 1, once GitHub has the commit. The newest line of each superproject updates that session's open post. While the member's posting is off (409 `not-on`) a post is kept for the next run. The outlet never throws into a session: what fails is kept with its reason, and what the app refuses for good is not sent again.
+`started` opens one working post: "working on invoice reminders. the overdue list is the first piece." `ended` posts the lines the session landed for those superprojects (all of them when the list is empty), each with its commit as proof, once GitHub has the commit. There is one post per session per superproject: when the session opened a post for it, every line folds into that post, with every proof; a superproject with no open post sends each line on its own. While the member's posting is off (409 `not-on`) a post is dropped, never kept for later. The outlet never throws into a session: what fails is kept with its reason, and what the app refuses for good is not sent again.

@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { makeDoor, makePlainOutlet, plainSources, workingKey } from '../../src/outlet/outlet.mjs'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { defineOutlet, openReceipts, runOutlet } from '@supersuit/context-river'
+import { makeDoor, makePlainOutlet, plainSources, workingKey, foldLines, TEXT_MAX, PROOFS_MAX } from '../../src/outlet/outlet.mjs'
 import plainOutlet from '../../src/outlet/outlet.mjs'
 
 const NOW = new Date('2026-12-01T22:00:00.000Z')
@@ -45,29 +49,28 @@ test('the started source gathers one working item from a started payload, and no
   assert.deepEqual(await src.gather(ctx({ moment: 'started', superproject: 'x' })), [])
 })
 
-test('the ended source turns this session\'s landed lines for its superprojects into shipped posts, each with its commit as proof 1', async () => {
+test('the ended source turns this session\'s landed lines into one group for each superproject, each line with its commit as proof 1', async () => {
   const seen = []
   const { ended: src } = plainSources({ log: () => {}, now: () => NOW, history: async (ws, after) => { seen.push([ws, after]); return rows } })
   assert.equal(src.name, 'ended')
   const items = await src.gather(ctx({ moment: 'ended', session: 's1', superprojects: ['invoice-reminders'] }))
   assert.equal(seen[0][0], '/co')
-  assert.equal(items.length, 2)
-  const [a, b] = items.map((i) => i.data.post)
-  assert.equal(a.kind, 'shipped')
+  assert.equal(items.length, 1)
+  const g = items[0].data.post
+  assert.equal(g.kind, 'shipped')
+  assert.equal(g.adopt, true)
+  assert.equal(g.lines.length, 2)
+  const [a, b] = g.lines
   assert.equal(a.text, 'the overdue list sends its first reminder¹')
   assert.deepEqual(a.proofs, [{ n: 1, url: `https://github.com/acme-co/acme-hq/commit/${SHA}`, repo: 'acme-hq', ref: SHA }])
   assert.equal(a.at, '2026-12-01T21:40:00.000Z')
-  assert.equal(a.project, 'invoice-reminders')
-  assert.equal(a.session, 's1')
-  // Only the newest line of a superproject finishes its open post; the others post on their own keys.
-  assert.equal(a.adopt, true)
-  assert.equal(b.adopt, false)
+  assert.equal(b.text, 'reminder copy written¹')
   assert.notEqual(a.key, b.key)
 })
 
 test('the ended source with no superprojects named keeps every line of the session, and never throws', async () => {
   const { ended: src } = plainSources({ log: () => {}, now: () => NOW, history: async () => rows })
-  assert.equal((await src.gather(ctx({ moment: 'ended', session: 's1', superprojects: [] }))).length, 3)
+  assert.equal((await src.gather(ctx({ moment: 'ended', session: 's1', superprojects: [] }))).length, 2)
   const broken = plainSources({ log: () => {}, now: () => NOW, history: async () => { throw new Error('no reader') } }).ended
   assert.deepEqual(await broken.gather(ctx({ moment: 'ended', session: 's1', superprojects: [] })), [])
   const noRepo = plainSources({ log: () => {}, now: () => NOW, history: async () => rows, originRepo: async () => null }).ended
@@ -85,28 +88,65 @@ test('publish sends a working post as it is, with no proof and its progress', as
   assert.deepEqual(door.sent[0].progress.session, 's1')
 })
 
-test('publish gives a finished post the key of the open post this session made, and sends no outlet-only field', async () => {
-  const open = { key: workingKey('invoice-reminders', 's1'), own: true, kind: 'working', removed: false, progress: { state: 'in-progress', superproject: 'invoice-reminders', session: 's1', startedAt: started.at } }
+const open = { key: workingKey('invoice-reminders', 's1'), own: true, kind: 'working', removed: false, progress: { state: 'in-progress', superproject: 'invoice-reminders', session: 's1', startedAt: started.at } }
+const endedItems = async () => (await plainSources({ log: () => {}, now: () => NOW, history: async () => rows }).ended
+  .gather(ctx({ moment: 'ended', session: 's1', superprojects: ['invoice-reminders'] }))).map((it) => ({ ...it, source: 'ended' }))
+
+test('two landed lines for one superproject become one post under the open key, with both proofs', async () => {
   const door = fakeDoor({ feed: [open] })
-  const { ended: src } = plainSources({ log: () => {}, now: () => NOW, history: async () => rows })
-  const items = await src.gather(ctx({ moment: 'ended', session: 's1', superprojects: ['invoice-reminders'] }))
-  const out = outletWith(door)
-  for (const it of items) assert.deepEqual(await out.publish({ key: it.id, items: [{ ...it, source: 'ended' }] }, ctx(null)), {})
-  assert.equal(door.sent[0].key, open.key)
-  assert.notEqual(door.sent[1].key, open.key)
-  for (const p of door.sent) for (const k of ['project', 'session', 'adopt']) assert.equal(k in p, false)
+  const [item] = await endedItems()
+  assert.deepEqual(await outletWith(door).publish({ key: item.id, items: [item] }, ctx(null)), {})
+  assert.equal(door.sent.length, 1)
+  const p = door.sent[0]
+  assert.equal(p.key, open.key)
+  assert.equal(p.kind, 'shipped')
+  assert.equal(p.text, 'reminder copy written¹. the overdue list sends its first reminder²')
+  assert.deepEqual(p.proofs.map((x) => [x.n, x.ref]), [[1, SHA.replace('a1', 'b2')], [2, SHA]])
+  assert.equal(p.at, '2026-12-01T21:40:00.000Z')
+  for (const k of ['project', 'session', 'adopt', 'lines']) assert.equal(k in p, false)
 })
 
-test('a 409 not-on is kept and reported as not-on, never as removed', async () => {
+test('with no open post from this session, each line posts on its own key, as before', async () => {
+  const door = fakeDoor({ feed: [{ ...open, progress: { ...open.progress, session: 's2' } }] })
+  const [item] = await endedItems()
+  assert.deepEqual(await outletWith(door).publish({ key: item.id, items: [item] }, ctx(null)), {})
+  assert.equal(door.sent.length, 2)
+  assert.ok(door.sent.every((p) => p.key !== open.key && p.proofs.length === 1))
+  for (const p of door.sent) for (const k of ['project', 'session', 'adopt', 'lines']) assert.equal(k in p, false)
+})
+
+test('folding keeps the newest lines that fit the app\'s limits and names the rest', () => {
+  const line = (i, text = `line ${i}`) => ({ key: `k${i}`, kind: 'shipped', at: `2026-12-01T10:${String(i).padStart(2, '0')}:00.000Z`, text: `${text}¹`, proofs: [{ n: 1, url: `https://github.com/acme-co/acme-hq/commit/${SHA}`, repo: 'acme-hq', ref: SHA }], project: 'p', session: 's1' })
+  const twelve = Array.from({ length: 12 }, (_, i) => line(i))
+  const { post, dropped } = foldLines(twelve, { key: 'w-open' })
+  assert.equal(post.proofs.length, PROOFS_MAX)
+  assert.deepEqual(dropped.map((d) => d.key), ['k2', 'k1', 'k0'])
+  assert.match(post.text, /^line 3¹\. /)
+  assert.match(post.text, /line 11⁹$/)
+  const long = [line(1, 'a'.repeat(1200)), line(2, 'b'.repeat(1200))]
+  const cut = foldLines(long, { key: 'w-open' })
+  assert.ok(cut.post.text.length <= TEXT_MAX)
+  assert.deepEqual(cut.post.proofs.map((p) => p.n), [1])
+  assert.match(cut.post.text, /^b+¹$/)
+  assert.deepEqual(cut.dropped.map((d) => d.key), ['k1'])
+})
+
+test('a 409 not-on is dropped and said as not-on: nothing stays pending, and the next run does not send it', async () => {
   const lines = []
-  const door = fakeDoor({ send: () => ({ result: 'not-on' }) })
-  const item = itemOf((await plainSources({ now: () => NOW }).started.gather(ctx(started)))[0].data.post)
-  const r = await outletWith(door, { log: (l) => lines.push(l) }).publish({ key: 'b', items: [item] }, ctx(started))
-  assert.equal(r.removed, undefined)
-  assert.equal(r.failed.length, 1)
-  assert.match(r.failed[0].reason, /not-on/)
-  assert.match(lines.join('\n'), /posting is off/)
-  assert.doesNotMatch(lines.join('\n'), /removed/)
+  let calls = 0
+  const door = fakeDoor({ send: () => { calls++; return { result: 'not-on' } } })
+  const outlet = defineOutlet(outletWith(door, { log: (l) => lines.push(l) }))
+  const sources = plainSources({ log: () => {}, now: () => NOW })
+  const receipts = openReceipts(mkdtempSync(join(tmpdir(), 'plumabook-outlet-')), 'plumabook')
+  const first = await runOutlet(outlet, { sources, receipts, ctx: ctx(started) })
+  assert.equal(calls, 1)
+  assert.deepEqual(first.failed, [])
+  assert.deepEqual(receipts.pendingItems(), [])
+  assert.match(lines.join('\n'), /not-on: posting is off/)
+  const second = await runOutlet(outlet, { sources, receipts, ctx: ctx(started) })
+  assert.equal(calls, 1)
+  assert.deepEqual(second.published, [])
+  assert.deepEqual(receipts.pendingItems(), [])
 })
 
 test('a post the app removed is not sent again', async () => {

@@ -1,14 +1,16 @@
 // @supersuit/plumabook/outlet: the plain PlumaBook outlet any company installs in its workspace's context river, with no
 // code of its own. Two moments feed it. `started`: a session claimed a superproject, so one working post opens (no proof,
-// nothing claimed done). `ended`: the session's landed lines become shipped posts with their commit as proof, and the
-// newest for each superproject updates the open post instead of adding a second. The Mac hands the moment to the run as
+// nothing claimed done). `ended`: the session's landed lines become shipped posts with their commit as proof. One post per
+// session per superproject: when the session has an open post for it, every line folds into that one post, with every
+// proof, and a superproject with no open post sends each line on its own. The Mac hands the moment to the run as
 // the context-river payload:
 //   { moment: 'started', superproject, title, step, session, at }
 //   { moment: 'ended', session, superprojects: [slug, ...] }
 //
 // THE CONTRACT (Supersuit's hooks/session-end-outlets.mjs): the run is detached, so this never blocks a session, and it
 // never throws into one. A source that cannot read answers nothing and says why on stderr (the run's log); a post that
-// cannot be sent is kept for the next run with its reason; a post the app refuses for good is never sent again.
+// cannot be sent is kept for the next run with its reason; a post the app refuses for good is never sent again, and a
+// post refused 409 not-on (the member's posting is off) is dropped, never held for after they say yes.
 //
 // The do-not-contact stop on this Mac is the module's own check (dncHash, dncProblems), the same one the app runs, over the
 // names Supersuit's people records mark do-not-contact. A list that cannot be read keeps every post for the next run.
@@ -19,10 +21,10 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { dncHash, dncProblems, proofProblems } from '@supersuit/plumabook'
 import { makeDoor } from './door.mjs'
-import { endedPosts, startedPost, adoptOpenKey } from './moments.mjs'
+import { endedPosts, foldLines, startedPost, adoptOpenKey } from './moments.mjs'
 
 export { makeDoor, DncUnset } from './door.mjs'
-export { workingKey, startedPost, adoptOpenKey, finishedPost, endedPosts, shippedKey } from './moments.mjs'
+export { workingKey, startedPost, adoptOpenKey, finishedPost, endedPosts, foldLines, shippedKey, TEXT_MAX, PROOFS_MAX } from './moments.mjs'
 
 export const OUTLET = 'plumabook'
 export const SOURCES = Object.freeze(['started', 'ended'])
@@ -127,7 +129,7 @@ export function proofsPinned(item) {
   return bad ? `proof ${bad.n} is not a pinned commit: ${bad.url}` : true
 }
 
-const OUTLET_ONLY = ['project', 'session', 'adopt']
+const OUTLET_ONLY = ['project', 'session', 'adopt', 'lines']
 
 /** The plain outlet. Every dependency is injectable: door, dncNames(workspaces), exists(url), history, originRepo, log, now, dry. */
 export function makePlainOutlet(deps = {}) {
@@ -149,30 +151,46 @@ export function makePlainOutlet(deps = {}) {
       let blocked = null
       try { blocked = new Set((await (deps.dncNames ?? defaultDncNames)([ctx.workspace, ...(s.blockedWorkspaces ?? [])])).map(dncHash)) }
       catch (e) { blocked = null; say(`the do-not-contact list could not be read (${msg(e)})`) }
+      // One post through the door. -> 'sent', or the reason it was not, which decides what happens to the item.
+      const send = async (post) => {
+        for (const k of OUTLET_ONLY) delete post[k]
+        const r = await door.sendPost(post)
+        if (r.result === 'created' || r.result === 'same') return 'sent'
+        if (r.result === 'not-on') { say(`not-on: posting is off for this member, so ${post.key} was dropped and will not be sent later`); return 'not-on' }
+        if (r.result === 'removed') { say(`${post.key} was removed in the app, so it is not sent again`); return 'gone' }
+        if (r.result === 'problems') { say(`the app refused ${post.key}: ${r.problems.join('; ') || 'no reason given'}`); return 'gone' }
+        say(`the app refused ${post.key} (${r.refused ?? 'no reason given'}), so it is not sent again`); return 'gone'
+      }
       for (const [i, item] of bundle.items.entries()) {
         const key = keyOf(item)
-        let post = { ...item.data.post }
+        const post = { ...item.data.post }
         try {
           if (!blocked) { failed.push({ key, reason: 'the do-not-contact list could not be read, so the post was kept for the next run' }); continue }
-          if (dncProblems([post.text, post.caption ?? '', post.progress?.superproject ?? '', post.project ?? ''], blocked).length) { say(`${post.key} names a do-not-contact person, so it is never sent`); removed.push(key); continue }
-          const rule = proofProblems({ kind: post.kind, text: post.text, caption: post.caption ?? '', proofs: post.proofs ?? [] }, { doNotContact: [], recordNames: [] })
-          if (rule.length) { say(`${post.key} breaks the proof rule (${rule.join('; ')}), so it is never sent`); removed.push(key); continue }
-          if (dry) { say(`would post [${post.kind}] ${post.text}`); failed.push({ key, reason: 'dry run: nothing was sent' }); continue }
+          const lines = Array.isArray(post.lines) && post.lines.length ? post.lines : [post]
+          const words = [post, ...lines].flatMap((p) => [p.text, p.caption ?? '', p.progress?.superproject ?? '', p.project ?? ''])
+          if (dncProblems(words, blocked).length) { say(`${post.key} names a do-not-contact person, so it is never sent`); removed.push(key); continue }
+          const broken = lines.map((p) => proofProblems({ kind: p.kind, text: p.text, caption: p.caption ?? '', proofs: p.proofs ?? [] }, { doNotContact: [], recordNames: [] })).find((x) => x.length)
+          if (broken) { say(`${post.key} breaks the proof rule (${broken.join('; ')}), so it is never sent`); removed.push(key); continue }
+          if (dry) { for (const p of lines) say(`would post [${p.kind}] ${p.text}`); failed.push({ key, reason: 'dry run: nothing was sent' }); continue }
           let missing = null
-          for (const p of post.proofs ?? []) if (!(await (deps.exists ?? defaultExists)(p.url))) { missing = p; break }
+          for (const p of lines.flatMap((l) => l.proofs ?? [])) if (!(await (deps.exists ?? defaultExists)(p.url))) { missing = p; break }
           if (missing) { failed.push({ key, reason: `proof ${missing.n} was not found on GitHub yet, so the post was kept for the next run` }); continue }
           door ??= makeDoor({ url: s.url ?? null, urlEnv: s.urlEnv, keyEnv: s.keyEnv, keyHeader: s.keyHeader, member: s.member ?? null })
+          // One post per session per superproject: with an open post from this session, every line folds into it.
+          let posts = lines
           if (post.adopt === true && post.session) {
             const since = new Date(now().getTime() - s.lookbackDays * 86_400_000).toISOString()
-            post = adoptOpenKey(post, (await door.feedAndMe(since)).posts, { session: post.session })
+            const adopted = adoptOpenKey(post, (await door.feedAndMe(since)).posts, { session: post.session })
+            if (adopted.key !== post.key) {
+              const { post: one, dropped } = foldLines(lines, { key: adopted.key })
+              if (dropped.length) say(`${adopted.key} holds the newest ${lines.length - dropped.length} of ${lines.length} lines; ${dropped.length} did not fit in one post and were left out`)
+              posts = [one]
+            }
           }
-          for (const k of OUTLET_ONLY) delete post[k]
-          const r = await door.sendPost(post)
-          if (r.result === 'created' || r.result === 'same') continue
-          if (r.result === 'not-on') { say(`posting is off for this member, so ${post.key} was not sent; it is kept for when they switch it on`); failed.push({ key, reason: 'not-on: posting is off for this member, so the post was kept' }); continue }
-          if (r.result === 'removed') { say(`${post.key} was removed in the app, so it is not sent again`); removed.push(key); continue }
-          if (r.result === 'problems') { say(`the app refused ${post.key}: ${r.problems.join('; ') || 'no reason given'}`); removed.push(key); continue }
-          say(`the app refused ${post.key} (${r.refused ?? 'no reason given'}), so it is not sent again`); removed.push(key)
+          let outcome = 'sent'
+          for (const p of posts) { const o = await send({ ...p }); if (o !== 'sent') { outcome = o; if (o === 'not-on') break } }
+          // not-on: the member said no, so the post is dropped, never held: holding it would publish this work once they say yes.
+          if (outcome !== 'sent') removed.push(key)
         } catch (e) {
           failed.push({ key, reason: msg(e) })
           if (e?.dncUnset) {

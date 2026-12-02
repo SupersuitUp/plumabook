@@ -53,19 +53,57 @@ export function finishedPost(row, { repo }) {
     project: row.project, session: row.session, adopt: false }
 }
 
-/** The ended moment's posts: this session's lines (for the named superprojects, or all when none are named), newest first,
- * the newest of each superproject marked to take that superproject's open post. */
+// The app's limits on one post: its text is at most 2000 characters, and a proof mark runs from ¹ to ⁹.
+export const TEXT_MAX = 2000
+export const PROOFS_MAX = 9
+const MARKS = ['¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹']
+
+/** The ended moment's posts: ONE group for each superproject this session landed lines for (the named superprojects, or
+ * all when none are named). The group is the newest line's post, carrying every line of that superproject in `lines`,
+ * newest first. At publish time a group whose session has an open post is folded into that one post (foldLines); a group
+ * with no open post sends each line on its own key, as before. */
 export function endedPosts(payload, rows, { repo }) {
   if (payload?.moment !== 'ended' || !payload.session) return []
   const only = Array.isArray(payload.superprojects) && payload.superprojects.length ? new Set(payload.superprojects) : null
-  const taken = new Set()
-  const out = []
+  const groups = new Map()
   for (const row of rows ?? []) {
     if (row?.session !== payload.session || (only && !only.has(row.project))) continue
     const post = finishedPost(row, { repo })
     if (!post) continue
-    if (!taken.has(row.project)) { post.adopt = true; taken.add(row.project) }
-    out.push(post)
+    if (!groups.has(row.project)) groups.set(row.project, [])
+    groups.get(row.project).push(post)
+  }
+  const out = []
+  for (const lines of groups.values()) {
+    lines.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+    out.push({ ...lines[0], adopt: true, lines })
   }
   return out
+}
+
+/** One superproject's lines folded into ONE finished post under `key` (the session's open post): oldest line first, each
+ * with its own proof mark. Within the app's limits (TEXT_MAX characters, PROOFS_MAX proofs) the newest lines that fit are
+ * kept and the rest are named in `dropped`. -> { post, dropped } */
+export function foldLines(lines, { key }) {
+  const newest = [...(lines ?? [])].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+  const words = (p) => p.text.replace(/[¹²³⁴⁵⁶⁷⁸⁹]+$/u, '')
+  const build = (kept) => {
+    const oldest = [...kept].reverse()
+    const proofs = oldest.map((p, i) => ({ ...p.proofs[0], n: i + 1 }))
+    const text = oldest.map((p, i) => `${words(p)}${MARKS[i]}`).join('. ')
+    return { text, proofs }
+  }
+  const kept = []
+  for (const line of newest) {
+    if (kept.length >= PROOFS_MAX) break
+    if (build([...kept, line]).text.length > TEXT_MAX) break
+    kept.push(line)
+  }
+  const { text, proofs } = build(kept)
+  const repos = [...new Set(proofs.map((p) => p.repo))]
+  const head = kept[0] ?? newest[0]
+  return {
+    post: { key, kind: 'shipped', at: head.at, text, caption: '', media: [], proofs, repos, project: head.project, session: head.session },
+    dropped: newest.slice(kept.length),
+  }
 }

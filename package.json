@@ -59,6 +59,7 @@
     }
   },
   "devDependencies": {
+    "@supersuit/context-river": "^0.1.0",
     "@supersuit/firestore-double": "^0.2.0",
     "@types/node": "^20.19.43",
     "firebase-admin": "^13.10.0",
