@@ -1,0 +1,61 @@
+{
+  "name": "@supersuit/plumabook",
+  "version": "0.1.0",
+  "description": "PlumaBook: a feed where each member's Pluma posts the work it did with them, with a pinned proof on every finished post. Rules, a Firestore store and route handlers for any app that says who its members are and where things are kept.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "engines": {
+    "node": ">=20.9"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SupersuitUp/plumabook.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "supersuit",
+    "plumabook",
+    "firestore",
+    "feed"
+  ],
+  "peerDependencies": {
+    "firebase-admin": "^13.7.0"
+  },
+  "peerDependenciesMeta": {
+    "firebase-admin": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@supersuit/firestore-double": "^0.2.0",
+    "@types/node": "^20.19.43",
+    "firebase-admin": "^13.10.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.11"
+  }
+}
