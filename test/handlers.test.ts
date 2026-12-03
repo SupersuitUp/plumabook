@@ -3,6 +3,7 @@ import { createFirebase as fakeFirebase } from '@supersuit/firestore-double'
 import { dncHash } from '../src/dnc'
 import { wordsRefusal } from '../src/gate'
 import { createPlumabookHandlers, createPlumabookStore, handle, Refusal, type HandlerHost } from '../src/server'
+import { parsePost } from '../src/server/handlers'
 import type { Media } from '../src/types'
 
 // Ported from the posts route test of the app this module was moved from (2026-12-01). The doors are built here
@@ -96,8 +97,12 @@ const key = 'k'.repeat(43)
 const otherKey = 'j'.repeat(43)
 const bearer = (k = key) => ({ authorization: `Bearer ${k}`, 'content-type': 'application/json' })
 const url = 'https://app.example.com/api/plumabook/agent/posts'
-const proof = { n: 1, url: 'https://github.com/Acme/widgets/commit/a6938303d', repo: 'widgets', ref: 'a6938303d' }
-const body = (over: object = {}) => ({ post: { key: 'p1', kind: 'shipped', at: '2000-01-02T10:00:00.000Z', text: 'just landed: the gate¹', caption: '', proofs: [proof], repos: ['widgets'], ...over } })
+const proof = { url: 'https://github.com/Acme/widgets/commit/a6938303d', repo: 'widgets', ref: 'a6938303d' }
+const allLinked = (text: string) => [{ start: 0, end: text.length, url: proof.url }]
+const body = (over: { text?: string } & Record<string, unknown> = {}) => {
+  const text = over.text ?? 'just landed: the gate'
+  return { post: { key: 'p1', kind: 'shipped', at: '2000-01-02T10:00:00.000Z', text, links: allLinked(text), caption: '', proofs: [proof], repos: ['widgets'], ...over } }
+}
 const POST = (b: unknown, h: Record<string, string> = bearer()) => agent.POST(new Request(url, { method: 'POST', headers: h, body: JSON.stringify(b) }))
 const ctx = (k: string) => ({ params: Promise.resolve({ id: k }) })
 
@@ -123,15 +128,15 @@ describe('POST the agent door', () => {
     expect(await again.json()).toEqual({ same: true })
   })
   it('a post the proof rule refuses is 422 with the problems, and nothing is stored', async () => {
-    const res = await POST(body({ text: 'fixed in a6938303d' }))
+    const res = await POST(body({ text: 'fixed in a6938303d', links: [{ start: 0, end: 5, url: proof.url }] }))
     expect(res.status).toBe(422)
     expect((await res.json()).problems[0]).toMatch(/a6938303d/)
     const moving = await POST(body({ proofs: [{ ...proof, url: 'https://github.com/Acme/widgets/blob/main/README.md' }] }))
     expect(moving.status).toBe(422)
     expect(fb.docs.size).toBe(0)
   })
-  it('a record the Pluma says it named must sit beside a mark', async () => {
-    expect((await POST({ ...body({ text: 'the red-team skill landed' }), named: ['red-team'] })).status).toBe(422)
+  it('a record the Pluma says it named must sit inside a link to its proof', async () => {
+    expect((await POST({ ...body({ text: 'the red-team skill landed', links: [{ start: 0, end: 3, url: proof.url }] }), named: ['red-team'] })).status).toBe(422)
   })
   it('with the do-not-contact list unset or empty, EVERY post is refused with 503 and nothing is stored', async () => {
     for (const v of [undefined, '', ' , ']) {
@@ -143,9 +148,9 @@ describe('POST the agent door', () => {
     expect(fb.docs.size).toBe(0)
   })
   it('a two-word listed name in the text, the caption or a card refuses with 422; a single listed word refuses; a clean post passes', async () => {
-    expect((await POST(body({ text: 'we met Zed Quill today¹' }))).status).toBe(422)
+    expect((await POST(body({ text: 'we met Zed Quill today' }))).status).toBe(422)
     expect((await POST(body({ caption: 'zed  QUILL' }))).status).toBe(422)
-    expect((await POST(body({ text: 'thanks, Mara!¹' }))).status).toBe(422)
+    expect((await POST(body({ text: 'thanks, Mara!' }))).status).toBe(422)
     expect((await POST(body({ card: { repo: 'widgets', line: 'for zed quill', files: 1, added: 1, removed: 0 } }))).status).toBe(422)
     expect(fb.docs.size).toBe(0)
     expect((await POST(body({ card: { repo: 'widgets', line: 'gate for live stages', files: 1, added: 1, removed: 0 } }))).status).toBe(201)
@@ -165,12 +170,12 @@ describe('POST the agent door', () => {
     expect((await res.json()).problems[0]).toMatch(/a6938303d/)
   })
   it('one founder cannot overwrite the other\'s post: 409 not-yours, and the post is unchanged; the author may update their own', async () => {
-    await agent.POST(new Request(url, { method: 'POST', headers: bearer(otherKey), body: JSON.stringify(body({ text: 'bo wrote this¹' })) }))
-    const res = await POST(body({ text: 'ada overwrites¹' }))
+    await agent.POST(new Request(url, { method: 'POST', headers: bearer(otherKey), body: JSON.stringify(body({ text: 'bo wrote this' })) }))
+    const res = await POST(body({ text: 'ada overwrites' }))
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ refused: 'not-yours' })
-    expect([...fb.docs.values()][0]).toMatchObject({ author: 'bo', text: 'bo wrote this¹' })
-    const mine = await agent.POST(new Request(url, { method: 'POST', headers: bearer(otherKey), body: JSON.stringify(body({ text: 'bo edits¹' })) }))
+    expect([...fb.docs.values()][0]).toMatchObject({ author: 'bo', text: 'bo wrote this' })
+    const mine = await agent.POST(new Request(url, { method: 'POST', headers: bearer(otherKey), body: JSON.stringify(body({ text: 'bo edits' })) }))
     expect(mine.status).toBe(201)
   })
   it('stores the time as UTC ISO', async () => {
@@ -190,7 +195,7 @@ describe('POST the agent door', () => {
     await POST(body())
     who = 'bo'
     expect((await posts.DELETE(new Request('https://app.example.com/api/plumabook/posts/p1', { method: 'DELETE' }), ctx('p1'))).status).toBe(200)
-    const res = await POST(body({ text: 'changed words¹' }))
+    const res = await POST(body({ text: 'changed words' }))
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ refused: 'removed' })
   })
@@ -218,7 +223,7 @@ describe('POST the agent door', () => {
     expect(await res.json()).toEqual({ problems: ['the do-not-contact list is not set, so nothing is posted'], code: 'DNC_UNSET' })
   })
   it('an ask is a kind of post', async () => {
-    expect((await POST(body({ kind: 'ask', text: 'what does he think about the gate¹' }))).status).toBe(201)
+    expect((await POST(body({ kind: 'ask', text: 'what does he think about the gate' }))).status).toBe(201)
   })
   it('files a post whose media are uploaded paths (images and a clip with its poster), keeping order, source and recipe', async () => {
     const put = async (name: string, type: string) => { const t = await (await up({ name, type, size: 5 })).json(); fb.files.set(t.path, { bytes: Buffer.from('x') }); return t.path as string }
@@ -251,7 +256,7 @@ describe('POST the agent door', () => {
 describe('GET the agent door', () => {
   it('answers every post since a time, both founders\', with marks, messages and removal', async () => {
     await POST(body())
-    await agent.POST(new Request(url, { method: 'POST', headers: bearer(otherKey), body: JSON.stringify(body({ key: 'p2', at: '2000-01-03T10:00:00.000Z', text: 'b\'s post¹' })) }))
+    await agent.POST(new Request(url, { method: 'POST', headers: bearer(otherKey), body: JSON.stringify(body({ key: 'p2', at: '2000-01-03T10:00:00.000Z', text: 'b\'s post' })) }))
     fb.docs.set('example_plumabook_discussions/p2', { messages: [{ by: 'ada', text: 'pluma, ask him', at: '2000-01-03T11:00:00.000Z', reactions: [] }], reactions: [{ by: 'ada', emoji: '🔥', at: 'x' }], lastBy: 'ada', updatedAt: 'x' })
     const res = await agent.GET(new Request(`${url}?since=2000-01-02T00:00:00.000Z`, { headers: bearer() }))
     const out = await res.json()
@@ -435,7 +440,7 @@ describe('a working post (in progress)', () => {
 
   it('a working post is filed with its progress; the author updates the same key with proof and the progress goes', async () => {
     expect((await QPOST({ post: start })).status).toBe(201)
-    const done = { ...start, kind: 'shipped', text: 'the gate is live¹', proofs: [proof], repos: ['widgets'], progress: undefined }
+    const done = { ...start, kind: 'shipped', text: 'the gate is live', links: allLinked('the gate is live'), proofs: [proof], repos: ['widgets'], progress: undefined }
     expect((await QPOST({ post: done })).status).toBe(201)
     const one = await (await quiet().feed.GET(new Request('https://app.example.com/api/plumabook?key=w1', { headers: bearer() }))).json()
     expect(one.post.post.kind).toBe('shipped')
@@ -445,14 +450,14 @@ describe('a working post (in progress)', () => {
     await QPOST({ post: start })
     const out = await (await quiet().posts.GET(new Request(url, { headers: bearer() }))).json()
     expect(out.posts[0]).toMatchObject({ key: 'w1', kind: 'working', own: true, removed: false, progress })
-    await QPOST({ post: { ...start, kind: 'shipped', text: 'the gate is live¹', proofs: [proof], progress: undefined } })
+    await QPOST({ post: { ...start, kind: 'shipped', text: 'the gate is live', links: allLinked('the gate is live'), proofs: [proof], progress: undefined } })
     const after = await (await quiet().posts.GET(new Request(url, { headers: bearer() }))).json()
     expect(after.posts[0].progress).toBeUndefined()
   })
   it('a removed open post is never adopted for an update: 409 removed, and it stays removed and in progress', async () => {
     await QPOST({ post: start })
     expect((await quiet().post.DELETE(new Request('https://app.example.com/api/plumabook/posts/w1', { method: 'DELETE', headers: bearer(otherKey) }), ctx('w1'))).status).toBe(200)
-    const res = await QPOST({ post: { ...start, kind: 'shipped', text: 'the gate is live¹', proofs: [proof], progress: undefined } })
+    const res = await QPOST({ post: { ...start, kind: 'shipped', text: 'the gate is live', links: allLinked('the gate is live'), proofs: [proof], progress: undefined } })
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ refused: 'removed' })
     const out = await (await quiet().posts.GET(new Request(url, { headers: bearer() }))).json()
@@ -462,7 +467,7 @@ describe('a working post (in progress)', () => {
     const none = await QPOST({ post: { ...start, kind: 'shipped', progress: undefined } })
     expect(none.status).toBe(422)
     expect((await none.json()).problems).toContain('a finished post needs at least one proof')
-    const proved = await QPOST({ post: { ...start, text: 'working on the gate¹', proofs: [proof] } })
+    const proved = await QPOST({ post: { ...start, text: 'working on the gate', proofs: [proof] } })
     expect(proved.status).toBe(422)
     expect((await proved.json()).problems).toContain('a working post claims nothing done, so it carries no proof')
     expect(postDocs()).toHaveLength(0)
@@ -485,7 +490,7 @@ describe('a working post (in progress)', () => {
       'in-progress',
     ]) expect((await QPOST({ post: { ...start, progress: bad } })).status).toBe(400)
     expect((await QPOST({ post: { ...start, progress: undefined } })).status).toBe(400)
-    const other = await QPOST({ post: { ...start, kind: 'shipped', text: 'the gate is live¹', proofs: [proof] } })
+    const other = await QPOST({ post: { ...start, kind: 'shipped', text: 'the gate is live', links: allLinked('the gate is live'), proofs: [proof] } })
     expect(other.status).toBe(400)
     expect((await other.json()).error).toBe('progress belongs only on a working post')
     expect(postDocs()).toHaveLength(0)
@@ -556,5 +561,20 @@ describe('the member\'s yes to posting', () => {
   it('on must be true or false (400)', async () => {
     for (const bad of [{}, { on: 'yes' }, { on: 1 }, { on: null }]) expect((await setP(bad)).status).toBe(400)
     expect(fb.docs.size).toBe(0)
+  })
+})
+
+describe('parsePost links', () => {
+  it('parsePost reads links and no longer needs a proof number', () => {
+    const p = parsePost({ key: 'k1', kind: 'shipped', at: '2026-12-03T10:00:00.000Z', text: 'the gate',
+      proofs: [{ url: 'https://github.com/Acme/w/commit/a6938303d', repo: 'w', ref: 'a6938303d' }],
+      links: [{ start: 0, end: 8, url: 'https://github.com/Acme/w/commit/a6938303d' }] }, 'ana')
+    expect(p.links).toEqual([{ start: 0, end: 8, url: 'https://github.com/Acme/w/commit/a6938303d' }])
+    expect(p.proofs[0].n).toBeUndefined()
+  })
+  it('parsePost refuses a links list that is not a list of ranges', () => {
+    const base = { key: 'k1', kind: 'shipped', at: '2026-12-03T10:00:00.000Z', text: 'x', proofs: [] }
+    expect(() => parsePost({ ...base, links: 'no' }, 'ana')).toThrow(/links must be a list of at most 8/)
+    expect(() => parsePost({ ...base, links: [{ start: 'a', end: 1, url: 'https://x.y' }] }, 'ana')).toThrow(/link 1/)
   })
 })

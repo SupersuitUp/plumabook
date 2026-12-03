@@ -48,15 +48,17 @@ export function finishedPost(row, { repo }) {
   const at = atOf(row?.day)
   if (!line || !at || !/^[0-9a-f]{7,40}$/.test(String(row?.commit ?? '')) || !/^[\w.-]+\/[\w.-]+$/.test(String(repo ?? ''))) return null
   const name = repo.split('/')[1]
-  return { key: shippedKey(row), kind: 'shipped', at, text: `${line}¹`, caption: '', media: [],
-    proofs: [{ n: 1, url: `https://github.com/${repo}/commit/${row.commit}`, repo: name, ref: row.commit }], repos: [name],
+  const url = `https://github.com/${repo}/commit/${row.commit}`
+  return { key: shippedKey(row), kind: 'shipped', at, text: line, links: [{ start: 0, end: line.length, url }], caption: '', media: [],
+    proofs: [{ url, repo: name, ref: row.commit }], repos: [name],
     project: row.project, session: row.session, adopt: false }
 }
 
-// The app's limits on one post: its text is at most 2000 characters, and a proof mark runs from ¹ to ⁹.
+// The app's limits on one post: its text is at most 2000 characters, and a post carries at most 9 proofs.
 export const TEXT_MAX = 2000
 export const PROOFS_MAX = 9
-const MARKS = ['¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹']
+// The app takes at most 8 links on one post, and a folded line is one link, so a fold keeps at most this many lines.
+export const LINKS_MAX = 8
 
 /** The ended moment's posts: ONE group for each superproject this session landed lines for (the named superprojects, or
  * all when none are named). The group is the newest line's post, carrying every line of that superproject in `lines`,
@@ -82,34 +84,39 @@ export function endedPosts(payload, rows, { repo }) {
 }
 
 /** One superproject's lines folded into ONE finished post under `key` (the session's open post, else the newest line's
- * own key): oldest line first, each with its own proof mark. Within the app's limits (TEXT_MAX characters, PROOFS_MAX
+ * own key): oldest line first, each line's words linked to its own proof. Within the app's limits (TEXT_MAX characters, PROOFS_MAX
  * proofs) the newest lines that fit are kept and the rest are named in `dropped`; a newest line too long on its own is cut
  * to fit with "...", so the text is never empty. -> { post, dropped } */
 export function foldLines(lines, { key }) {
   const newest = [...(lines ?? [])].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
-  const words = (p) => p.text.replace(/[¹²³⁴⁵⁶⁷⁸⁹]+$/u, '')
+  const words = (p) => p.text
   const build = (kept) => {
     const oldest = [...kept].reverse()
-    const proofs = oldest.map((p, i) => ({ ...p.proofs[0], n: i + 1 }))
-    const text = oldest.map((p, i) => `${words(p)}${MARKS[i]}`).join('. ')
-    return { text, proofs }
+    const proofs = oldest.map((p) => ({ ...p.proofs[0] }))
+    let text = ''
+    const links = []
+    oldest.forEach((p, i) => {
+      if (i) text += '. '
+      links.push({ start: text.length, end: text.length + words(p).length, url: p.proofs[0].url })
+      text += words(p)
+    })
+    return { text, proofs, links }
   }
   const kept = []
   for (const line of newest) {
-    if (kept.length >= PROOFS_MAX) break
+    if (kept.length >= Math.min(PROOFS_MAX, LINKS_MAX)) break
     if (build([...kept, line]).text.length > TEXT_MAX) break
     kept.push(line)
   }
   // The newest line alone is longer than a post may be: it is cut to fit, with a plain ellipsis, never sent empty.
   if (!kept.length && newest.length) {
-    const room = TEXT_MAX - MARKS[0].length - 3
-    kept.push({ ...newest[0], text: `${words(newest[0]).slice(0, room).trimEnd()}...${MARKS[0]}` })
+    kept.push({ ...newest[0], text: `${words(newest[0]).slice(0, TEXT_MAX - 3).trimEnd()}...` })
   }
-  const { text, proofs } = build(kept)
+  const { text, proofs, links } = build(kept)
   const repos = [...new Set(proofs.map((p) => p.repo))]
   const head = kept[0] ?? newest[0]
   return {
-    post: { key, kind: 'shipped', at: head.at, text, caption: '', media: [], proofs, repos, project: head.project, session: head.session },
+    post: { key, kind: 'shipped', at: head.at, text, links, caption: '', media: [], proofs, repos, project: head.project, session: head.session },
     dropped: newest.slice(kept.length),
   }
 }
