@@ -4,11 +4,12 @@
 
 - The proof rule is link-based. A post's `links` are ranges of its words that open a URL. Every record name, commit hash and issue number in the words sits inside a link to one of the post's pinned proofs. A finished post links at least one proof; a dream links every proof.
 - Superscript proof marks (¹ to ⁹) are refused.
-- `Proof.n` is optional and only read from older stored posts. `parsePost` reads `links`.
+- `Proof.n` is optional; the rules ignore it. `parsePost` reads `links`.
 - The session outlet links each landed line to its commit instead of marking it.
 - New export: `isPinned(url)`.
-- New export: `LINKS_MAX` (8). A fold keeps at most 8 lines.
-- An outlet item queued by 0.3.x with a mark in its words is refused after the upgrade and not sent.
+- New export from `@supersuit/plumabook/outlet`: `LINKS_MAX` (8). A fold keeps at most 8 lines.
+- An outlet item queued by 0.3.x has no links, so the first run after the upgrade refuses it and does not send it.
+- Installed workspaces keep their ^0.3 dependency until install runs again. Posts stored before 0.4.0 keep their marks; nothing migrates them.
 
 ## 0.3.1
 

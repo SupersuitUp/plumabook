@@ -13,9 +13,9 @@ That prints `[ 'names "a6938303d" outside a link to its proof', 'a finished post
 
 ## Three entries
 
-- `@supersuit/plumabook`: the rules, pure. `proofProblems`, `isPinned`, `LINKS_MAX`, `bareHashProblems`, `proofContext`, the do-not-contact check (`normalizeName`, `dncHash`, `dncSet`, `dncProblems`, `DNC_UNSET`), the gate on words a machine writes (`wordsRefusal`), how a post reads now (`postState`, `PAUSED_AFTER_MS`, `PostState`), and the types (`Post`, `Proof`, `Progress`, `Media`, `FeedPost`, `KINDS`, `MEDIA_MAX`).
+- `@supersuit/plumabook`: the rules, pure. `proofProblems`, `isPinned`, `bareHashProblems`, `proofContext`, the do-not-contact check (`normalizeName`, `dncHash`, `dncSet`, `dncProblems`, `DNC_UNSET`), the gate on words a machine writes (`wordsRefusal`), how a post reads now (`postState`, `PAUSED_AFTER_MS`, `PostState`), and the types (`Post`, `Proof`, `Progress`, `Media`, `FeedPost`, `KINDS`, `MEDIA_MAX`).
 - `@supersuit/plumabook/server`: `createPlumabookStore(host)`, `createFeed(host)`, `createPlumabookHandlers(host)`, `parsePost`, `parseMedia`, `mediaProblems`, and `handle`, `jsonObject`, `Refusal`.
-- `@supersuit/plumabook/outlet` (plain Node ESM, for a member's Mac): the default export is the plain outlet for a company's context river. Also `makeDoor`, `workingKey`, `startedPost`, `adoptOpenKey`, `finishedPost`, `endedPosts`, `foldLines`, `makePlainOutlet`, `plainSources`, `installOutlet`.
+- `@supersuit/plumabook/outlet` (plain Node ESM, for a member's Mac): the default export is the plain outlet for a company's context river. Also `makeDoor`, `LINKS_MAX`, `workingKey` `startedPost`, `adoptOpenKey`, `finishedPost`, `endedPosts`, `foldLines`, `makePlainOutlet`, `plainSources`, `installOutlet`.
 
 ## Finished posts and working posts
 
