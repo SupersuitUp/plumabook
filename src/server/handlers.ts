@@ -37,11 +37,19 @@ export function parsePost(raw: unknown, author: string): Post {
   if (!Array.isArray(b.proofs) || b.proofs.length > 9) throw new Refusal('proofs must be a list of at most 9', 400)
   const proofs = b.proofs.map((p, i): Proof => {
     const o = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>
-    if (!Number.isInteger(o.n) || (o.n as number) < 1 || (o.n as number) > 9) throw new Refusal(`proof ${i + 1}: n must be 1 to 9`, 400)
-    return { n: o.n as number, url: str(o.url, 400, `proof ${i + 1} url`, 1), repo: str(o.repo, 100, `proof ${i + 1} repo`, 1), ref: str(o.ref, 100, `proof ${i + 1} ref`, 1) }
+    const n = Number.isInteger(o.n) && (o.n as number) >= 1 && (o.n as number) <= 9 ? (o.n as number) : undefined
+    return { ...(n ? { n } : {}), url: str(o.url, 400, `proof ${i + 1} url`, 1), repo: str(o.repo, 100, `proof ${i + 1} repo`, 1), ref: str(o.ref, 100, `proof ${i + 1} ref`, 1) }
   })
   const repos = Array.isArray(b.repos) ? b.repos.map((r) => str(r, 100, 'a repo name', 1)).slice(0, 20) : [...new Set(proofs.map((p) => p.repo))]
   const post: Post = { key, author, kind, at, text: str(b.text, 2000, 'text', 1), caption: str(b.caption ?? '', 400, 'caption'), media: [], proofs, repos }
+  if (b.links !== undefined) {
+    if (!Array.isArray(b.links) || b.links.length > 8) throw new Refusal('links must be a list of at most 8', 400)
+    post.links = b.links.map((l, i) => {
+      const o = (l && typeof l === 'object' ? l : {}) as Record<string, unknown>
+      if (!Number.isInteger(o.start) || !Number.isInteger(o.end)) throw new Refusal(`link ${i + 1}: start and end must be whole numbers`, 400)
+      return { start: o.start as number, end: o.end as number, url: str(o.url, 500, `link ${i + 1} url`, 1) }
+    })
+  }
   const c = b.card as Record<string, unknown> | undefined
   if (c && typeof c === 'object') {
     const n = (v: unknown) => (Number.isFinite(v) && (v as number) >= 0 ? Math.floor(v as number) : 0)
@@ -181,7 +189,7 @@ export function createPlumabookHandlers(host: HandlerHost) {
         const post = parsePost(body.post, me)
         // The do-not-contact list first: unset, nothing is posted. It covers every word a post shows, the card's too.
         post.media = parseMedia((body.post as { media?: unknown }).media)
-        const blocked = dncGate([post.text, post.caption, post.card?.line ?? '', post.card?.repo ?? '', post.progress?.superproject ?? '', ...post.media.map((m) => (m.recipe ? JSON.stringify(m.recipe) : ''))])
+        const blocked = dncGate([post.text, post.caption, post.card?.line ?? '', post.card?.repo ?? '', post.progress?.superproject ?? '', ...(post.links ?? []).map((l) => l.url), ...post.media.map((m) => (m.recipe ? JSON.stringify(m.recipe) : ''))])
         if (blocked) return blocked
         const problems = [...proofProblems(post, proofContext(body.named)), ...(post.card ? [...bareHashProblems('card line', post.card.line), ...bareHashProblems('card repo', post.card.repo)] : [])]
         if (problems.length) return Response.json({ problems }, { status: 422 })

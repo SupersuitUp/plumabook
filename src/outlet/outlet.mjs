@@ -24,7 +24,7 @@ import { DEFAULT_API_BASE, apiBaseProblem, makeDoor } from './door.mjs'
 import { endedPosts, foldLines, startedPost, adoptOpenKey } from './moments.mjs'
 
 export { makeDoor, DncUnset, DEFAULT_API_BASE, apiBaseProblem } from './door.mjs'
-export { workingKey, startedPost, adoptOpenKey, finishedPost, endedPosts, foldLines, shippedKey, TEXT_MAX, PROOFS_MAX } from './moments.mjs'
+export { workingKey, startedPost, adoptOpenKey, finishedPost, endedPosts, foldLines, shippedKey, TEXT_MAX, PROOFS_MAX, LINKS_MAX } from './moments.mjs'
 
 export const OUTLET = 'plumabook'
 export const SOURCES = Object.freeze(['started', 'ended'])
@@ -126,7 +126,7 @@ export function proofsPinned(item) {
   if (post?.kind === 'working') return post.proofs?.length ? 'a working post carries no proof' : true
   if (!post?.proofs?.length) return 'a finished post needs a proof'
   const bad = post.proofs.find((p) => !PINNED.test(p.url))
-  return bad ? `proof ${bad.n} is not a pinned commit: ${bad.url}` : true
+  return bad ? `proof ${bad.ref ?? bad.n} is not a pinned commit: ${bad.url}` : true
 }
 
 const OUTLET_ONLY = ['project', 'session', 'adopt', 'lines']
@@ -169,7 +169,7 @@ export function makePlainOutlet(deps = {}) {
           const lines = Array.isArray(post.lines) && post.lines.length ? post.lines : [post]
           const words = [post, ...lines].flatMap((p) => [p.text, p.caption ?? '', p.progress?.superproject ?? '', p.project ?? ''])
           if (dncProblems(words, blocked).length) { say(`${post.key} names a do-not-contact person, so it is never sent`); removed.push(key); continue }
-          const broken = lines.map((p) => proofProblems({ kind: p.kind, text: p.text, caption: p.caption ?? '', proofs: p.proofs ?? [] }, { doNotContact: [], recordNames: [] })).find((x) => x.length)
+          const broken = lines.map((p) => proofProblems({ kind: p.kind, text: p.text, caption: p.caption ?? '', proofs: p.proofs ?? [], links: p.links }, { doNotContact: [], recordNames: [] })).find((x) => x.length)
           if (broken) { say(`${post.key} breaks the proof rule (${broken.join('; ')}), so it is never sent`); removed.push(key); continue }
           if (dry) { for (const p of lines) say(`would post [${p.kind}] ${p.text}`); failed.push({ key, reason: 'dry run: nothing was sent' }); continue }
           door ??= makeDoor({ url: s.url ?? null, urlEnv: s.urlEnv, keyEnv: s.keyEnv, keyHeader: s.keyHeader, apiBase: s.apiBase ?? DEFAULT_API_BASE, member: s.member ?? null })
@@ -189,7 +189,7 @@ export function makePlainOutlet(deps = {}) {
           // Only the proofs the post carries are checked, so a line left out never holds it.
           let missing = null
           for (const p of one.proofs ?? []) if (!(await (deps.exists ?? defaultExists)(p.url))) { missing = p; break }
-          if (missing) { failed.push({ key, reason: `proof ${missing.n} was not found on GitHub yet, so the post was kept for the next run` }); continue }
+          if (missing) { failed.push({ key, reason: `proof ${missing.ref} was not found on GitHub yet, so the post was kept for the next run` }); continue }
           const posts = [one]
           let outcome = 'sent'
           for (const p of posts) { const o = await send({ ...p }); if (o !== 'sent') { outcome = o; if (o === 'not-on') break } }

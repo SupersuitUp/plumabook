@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineOutlet, openReceipts, runOutlet } from '@supersuit/context-river'
-import { makeDoor, makePlainOutlet, plainSources, workingKey, foldLines, shippedKey, TEXT_MAX, PROOFS_MAX } from '../../src/outlet/outlet.mjs'
+import { makeDoor, makePlainOutlet, plainSources, workingKey, foldLines, shippedKey, TEXT_MAX, LINKS_MAX } from '../../src/outlet/outlet.mjs'
 import plainOutlet from '../../src/outlet/outlet.mjs'
 
 const NOW = new Date('2026-12-01T22:00:00.000Z')
@@ -61,10 +61,10 @@ test('the ended source turns this session\'s landed lines into one group for eac
   assert.equal(g.adopt, true)
   assert.equal(g.lines.length, 2)
   const [a, b] = g.lines
-  assert.equal(a.text, 'the overdue list sends its first reminder¹')
-  assert.deepEqual(a.proofs, [{ n: 1, url: `https://github.com/acme-co/acme-hq/commit/${SHA}`, repo: 'acme-hq', ref: SHA }])
+  assert.equal(a.text, 'the overdue list sends its first reminder')
+  assert.deepEqual(a.proofs, [{ url: `https://github.com/acme-co/acme-hq/commit/${SHA}`, repo: 'acme-hq', ref: SHA }])
   assert.equal(a.at, '2026-12-01T21:40:00.000Z')
-  assert.equal(b.text, 'reminder copy written¹')
+  assert.equal(b.text, 'reminder copy written')
   assert.notEqual(a.key, b.key)
 })
 
@@ -100,8 +100,8 @@ test('two landed lines for one superproject become one post under the open key, 
   const p = door.sent[0]
   assert.equal(p.key, open.key)
   assert.equal(p.kind, 'shipped')
-  assert.equal(p.text, 'reminder copy written¹. the overdue list sends its first reminder²')
-  assert.deepEqual(p.proofs.map((x) => [x.n, x.ref]), [[1, SHA.replace('a1', 'b2')], [2, SHA]])
+  assert.equal(p.text, 'reminder copy written. the overdue list sends its first reminder')
+  assert.deepEqual(p.proofs.map((x) => [x.ref]), [[SHA.replace('a1', 'b2')], [SHA]])
   assert.equal(p.at, '2026-12-01T21:40:00.000Z')
   for (const k of ['project', 'session', 'adopt', 'lines']) assert.equal(k in p, false)
 })
@@ -114,8 +114,8 @@ test('with no open post from this session, the lines still fold into one post, u
   const p = door.sent[0]
   assert.equal(p.key, shippedKey(rows[0]))
   assert.notEqual(p.key, open.key)
-  assert.equal(p.text, 'reminder copy written¹. the overdue list sends its first reminder²')
-  assert.deepEqual(p.proofs.map((x) => [x.n, x.ref]), [[1, SHA.replace('a1', 'b2')], [2, SHA]])
+  assert.equal(p.text, 'reminder copy written. the overdue list sends its first reminder')
+  assert.deepEqual(p.proofs.map((x) => [x.ref]), [[SHA.replace('a1', 'b2')], [SHA]])
   for (const k of ['project', 'session', 'adopt', 'lines']) assert.equal(k in p, false)
 })
 
@@ -129,30 +129,30 @@ test('a line that did not fit is never checked, so its missing proof does not ho
   const r = await outletWith(door, { exists: async (url) => { asked.push(url); return !url.endsWith(lostSha) } }).publish({ key: 'b', items }, ctx(null))
   assert.deepEqual(r, {})
   assert.equal(door.sent.length, 1)
-  assert.equal(door.sent[0].proofs.length, PROOFS_MAX)
+  assert.equal(door.sent[0].proofs.length, LINKS_MAX)
   assert.ok(asked.every((u) => !u.endsWith(lostSha)))
-  assert.doesNotMatch(door.sent[0].text, /step 0¹/)
+  assert.doesNotMatch(door.sent[0].text, /step 0/)
 })
 
 test('folding keeps the newest lines that fit the app\'s limits and names the rest', () => {
-  const line = (i, text = `line ${i}`) => ({ key: `k${i}`, kind: 'shipped', at: `2026-12-01T10:${String(i).padStart(2, '0')}:00.000Z`, text: `${text}¹`, proofs: [{ n: 1, url: `https://github.com/acme-co/acme-hq/commit/${SHA}`, repo: 'acme-hq', ref: SHA }], project: 'p', session: 's1' })
+  const line = (i, text = `line ${i}`) => ({ key: `k${i}`, kind: 'shipped', at: `2026-12-01T10:${String(i).padStart(2, '0')}:00.000Z`, text, links: [{ start: 0, end: text.length, url: `https://github.com/acme-co/acme-hq/commit/${SHA}` }], proofs: [{ url: `https://github.com/acme-co/acme-hq/commit/${SHA}`, repo: 'acme-hq', ref: SHA }], project: 'p', session: 's1' })
   const twelve = Array.from({ length: 12 }, (_, i) => line(i))
   const { post, dropped } = foldLines(twelve, { key: 'w-open' })
-  assert.equal(post.proofs.length, PROOFS_MAX)
-  assert.deepEqual(dropped.map((d) => d.key), ['k2', 'k1', 'k0'])
-  assert.match(post.text, /^line 3¹\. /)
-  assert.match(post.text, /line 11⁹$/)
+  assert.equal(post.proofs.length, LINKS_MAX)
+  assert.deepEqual(dropped.map((d) => d.key), ['k3', 'k2', 'k1', 'k0'])
+  assert.match(post.text, /^line 4\. /)
+  assert.match(post.text, /line 11$/)
   const long = [line(1, 'a'.repeat(1200)), line(2, 'b'.repeat(1200))]
   const cut = foldLines(long, { key: 'w-open' })
   assert.ok(cut.post.text.length <= TEXT_MAX)
-  assert.deepEqual(cut.post.proofs.map((p) => p.n), [1])
-  assert.match(cut.post.text, /^b+¹$/)
+  assert.equal(cut.post.proofs.length, 1)
+  assert.match(cut.post.text, /^b+$/)
   assert.deepEqual(cut.dropped.map((d) => d.key), ['k1'])
   const huge = foldLines([line(1, 'c'.repeat(2500))], { key: 'w-open' })
   assert.ok(huge.post.text.length <= TEXT_MAX)
   assert.ok(huge.post.text.length > 1900)
-  assert.match(huge.post.text, /^c+\.\.\.¹$/)
-  assert.deepEqual(huge.post.proofs.map((p) => p.n), [1])
+  assert.match(huge.post.text, /^c+\.\.\.$/)
+  assert.equal(huge.post.proofs.length, 1)
   assert.deepEqual(huge.dropped, [])
 })
 
