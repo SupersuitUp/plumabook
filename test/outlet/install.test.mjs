@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { installOutlet } from '../../src/outlet/outlet.mjs'
 
@@ -34,7 +35,8 @@ test('install keeps the other config blocks and dependencies, and names both pac
   assert.equal(pkg.name, 'co-river')
   assert.equal(pkg.dependencies.other, '1.0.0')
   assert.equal(pkg.dependencies['@supersuit/context-river'], 'file:vendor/cr.tgz')
-  assert.match(pkg.dependencies['@supersuit/plumabook'], /^\^0\.3\./)
+  const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+  assert.equal(pkg.dependencies['@supersuit/plumabook'], `^${version}`)
 })
 test('the installed files import only the package, and each source is named for its moment', () => {
   const f = fakeFs()
