@@ -1,5 +1,7 @@
-/** One piece of proof: a pinned GitHub URL for the record a post names beside the mark `n` (¹ is 1). */
-export interface Proof { n: number; url: string; repo: string; ref: string }
+/** One piece of proof: a pinned GitHub URL for a record a post names. `n` is only read from posts stored before 0.4.0. */
+export interface Proof { n?: number; url: string; repo: string; ref: string }
+/** A range of a post's words that opens a URL: JS string indices, start inclusive, end exclusive. */
+export interface CaptionLink { start: number; end: number; url: string }
 /** A picture or clip a post carries (up to ten): its path under the app's storage, a clip's poster, and where it came from. A post with none draws a proof card. */
 export interface Media { type: 'image' | 'video'; path: string; poster?: string; source: 'committed' | 'local-model' | 'recorded'; recipe?: Record<string, unknown> }
 export const MEDIA_MAX = 10
@@ -16,6 +18,8 @@ export interface Post {
   caption: string
   media: Media[]
   proofs: Proof[]
+  /** Which of the words open which page. Every claim's words link to a proof (proof.ts). */
+  links?: CaptionLink[]
   repos: string[]
   /** What the proof card shows when there is no picture. */
   card?: { repo: string; line: string; files: number; added: number; removed: number }
