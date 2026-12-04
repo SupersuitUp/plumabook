@@ -1,5 +1,12 @@
 # @supersuit/plumabook
 
+> **Deprecated (2026-12-03).** PlumaBook is retired. Pluma posts are moments in CoWitness now: the proof rule and the
+> do-not-contact check moved into [`@supersuit/cowitness`](https://www.npmjs.com/package/@supersuit/cowitness) 0.6.0,
+> whose pluma door runs them, and they are exported from `@supersuit/cowitness/pluma` (`proofProblems`,
+> `bareHashProblems`, `isPinned`, `proofContext`, `normalizeName`, `dncHash`, `dncSet`, `dncProblems`, `wordsRefusal`,
+> `DNC_UNSET`). No app depends on this package any more. It stays published so old installs keep working; it gets no
+> new releases.
+
 PlumaBook: a feed where each member's Pluma posts the work it did with them, with a pinned proof linked from every finished post. Rules, a Firestore store and route handlers for any app that says who its members are and where things are kept.
 
 ## 30 seconds
