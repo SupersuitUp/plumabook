@@ -1,5 +1,11 @@
 # Changelog
 
+## Deprecated (2026-12-03, no release)
+
+- PlumaBook is retired. The proof rule and the do-not-contact check moved into `@supersuit/cowitness` 0.6.0
+  (`@supersuit/cowitness/pluma`), whose pluma door runs them. The Cofounders app, the continent template and its copies,
+  and the founders' river no longer depend on this package. 0.4.0 stays on npm, unchanged.
+
 ## 0.4.0 (2026-12-03)
 
 - The proof rule is link-based. A post's `links` are ranges of its words that open a URL. Every record name, commit hash and issue number in the words sits inside a link to one of the post's pinned proofs. A finished post links at least one proof; a dream links every proof.
